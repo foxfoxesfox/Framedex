@@ -50,7 +50,7 @@ const ICONS = {
 const hiscore = (rows, cls = '') => `<ol class="hiscore ${cls}">${rows.map((r, i) => `<li>
   <span class="hs-tag t-${esc(r.tier || '')}" ${r.hue ? `style="--tier:${r.hue}"` : ''}>${esc(r.tag)}</span>
   <span class="hs-name">${r.name}${r.sub ? `<small>${r.sub}</small>` : ''}</span>
-  <span class="hs-score ${r.cls || ''}" style="--i:${i}">${r.score}</span></li>`).join('')}</ol>`;
+  <span class="hs-score ${r.cls || ''}" style="--i:${i}">${/</.test(r.score) ? r.score : unitize(r.score)}</span></li>`).join('')}</ol>`;
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 const ARROW = '<span class="arrow" aria-hidden="true">→</span><span class="sr-only"> to </span>';
 
@@ -436,7 +436,8 @@ async function fillPrices(it, view) {
     if (el.classList.contains('pp')) {
       const ratio = el.dataset.ducats / p.p;
       el.innerHTML = `<span title="Estimate from warframe.market daily price data">≈${plat(p.p)}</span>${ratio >= 10 ? ' <span class="badge" title="At least 10 ducats per platinum: worth more sold to Baro">Better as ducats</span>' : ''}`;
-    } else el.textContent = plat(p.p);
+    } else if (el.closest('.hs-score')) el.innerHTML = unitize(plat(p.p));
+    else el.textContent = plat(p.p);
   });
 
   const body = root.querySelector('#price-card .price-body');
@@ -453,8 +454,8 @@ async function fillPrices(it, view) {
         if (!sell.length && !buy.length) continue;
         if (!label && sell.length) setSell = Math.min(...sell);
         rows.push(`<div class="price-row">${label ? `<span class="price-label">${esc(label)}</span>` : ''}
-          <div><dt>Cheapest seller online</dt><dd>${sell.length ? plat(Math.min(...sell)) : '<span class="muted">none</span>'}</dd></div>
-          <div><dt>Best buy offer</dt><dd>${buy.length ? plat(Math.max(...buy)) : '<span class="muted">none</span>'}</dd></div></div>`);
+          <div><dt>Cheapest seller online</dt><dd>${sell.length ? unitize(plat(Math.min(...sell))) : '<span class="muted">none</span>'}</dd></div>
+          <div><dt>Best buy offer</dt><dd>${buy.length ? unitize(plat(Math.max(...buy))) : '<span class="muted">none</span>'}</dd></div></div>`);
       }
     }
     const median = it.m && p48.get(it.m);
@@ -488,8 +489,8 @@ async function fillPrices(it, view) {
     const intact = ev('ch'), radiant = ev('chR'), gain = radiant - intact;
     const tiers = openFissures(), t = tiers.get(it.tier);
     rv.innerHTML = `<dl class="value-grid">
-      <div><dt>Average value · Intact</dt><dd>${plat(intact)}</dd></div>
-      <div><dt>Average value · Radiant</dt><dd>${plat(radiant)}</dd></div></dl>
+      <div><dt>Average value · Intact</dt><dd>${unitize('≈' + plat(intact))}</dd></div>
+      <div><dt>Average value · Radiant</dt><dd>${unitize('≈' + plat(radiant))}</dd></div></dl>
       <p class="note">Estimated from warframe.market’s daily price data. Refining to Radiant (100 Void Traces) ${gain >= 0.5 ? `adds about ${plat(gain)} per opening` : 'barely changes the value'}.${t && (t.normal.length || t.hard.length) ? ` ${t.normal.length + t.hard.length} ${esc(it.tier)} ${t.normal.length + t.hard.length === 1 ? 'fissure is' : 'fissures are'} open right now. <a href="#/farm">See Farm now</a>.` : ''}</p>`;
   }
 }
@@ -737,7 +738,9 @@ function left(exp) {
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m ${s % 60}s`;
 }
 const cdText = (exp, prefix) => { const t = left(exp); return t === 'ended' ? 'updating…' : prefix + t; };
-const cd = (exp, prefix = '') => `<span class="cd" data-exp="${esc(exp)}" data-prefix="${esc(prefix)}">${cdText(exp, prefix)}</span>`;
+// pixel digits stay in Silkscreen; unit letters and symbols (m, s, p, ≈) drop to small Rubik
+const unitize = s => esc(s).replace(/([A-Za-z≈…]+)/g, '<span class="u">$1</span>');
+const cd = (exp, prefix = '') => `<span class="cd" data-exp="${esc(exp)}" data-prefix="${esc(prefix)}">${unitize(cdText(exp, prefix))}</span>`;
 const nameLink = name => { const it = findByName(name); return it ? link(it.id, name) : esc(name); };
 // upstream sometimes sends raw internal names for new nodes ("TauNode156", "Convoy_defense")
 const rawNode = s => /^[A-Za-z]*Node\d+$/.test(s || '');
@@ -807,7 +810,7 @@ function tickCountdowns() {
   let ended = false;
   document.querySelectorAll('.cd[data-exp]').forEach(el => {
     if (left(el.dataset.exp) === 'ended') ended = true;
-    el.textContent = cdText(el.dataset.exp, el.dataset.prefix);
+    el.innerHTML = unitize(cdText(el.dataset.exp, el.dataset.prefix));
   });
   // a cycle or mission just rolled over: fetch the next state instead of showing "ended" for minutes
   if (ended && Date.now() - lastFetch > 60_000) loadLive();
