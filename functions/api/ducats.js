@@ -1,7 +1,7 @@
 // GET /api/ducats — daily price data for every prime part and set, from warframe.market's
 // ducat tool (previous day). Keyed by market item id: [median plat, volume, ducats]. Cached for an hour.
 // These are warframe.market's daily summary figures, not closed-trade prices; the site labels them as estimates.
-import { cachedJSON, WFM_HEADERS } from '../_cache.js';
+import { cachedJSON, WFM_HEADERS } from '../../lib/edge-cache.js';
 
 export async function onRequest(context) {
   return cachedJSON(context, '/api/ducats', 3600, async () => {

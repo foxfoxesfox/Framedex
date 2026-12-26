@@ -1,6 +1,6 @@
 // GET /api/price/:slug — current warframe.market orders for one item (PC).
 // Returns the cheapest sellers and highest buyers who are online or in game, cached for 3 minutes.
-import { cachedJSON, WFM_HEADERS } from '../../_cache.js';
+import { cachedJSON, WFM_HEADERS } from '../../../lib/edge-cache.js';
 
 export async function onRequest(context) {
   const slug = String(context.params.slug || '').toLowerCase();

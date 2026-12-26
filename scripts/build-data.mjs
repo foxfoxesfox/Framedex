@@ -26,7 +26,17 @@ async function load(name) {
   return JSON.parse(text);
 }
 
-const raw = Object.fromEntries(await Promise.all(FILES.map(async f => [f, await load(f)])));
+// If WFCD can't be reached (e.g. during a Cloudflare build), keep the committed data instead of failing the deploy.
+let raw;
+try {
+  raw = Object.fromEntries(await Promise.all(FILES.map(async f => [f, await load(f)])));
+} catch (err) {
+  if (existsSync(OUT) && existsSync(join(ROOT, 'public', 'data', 'locations.json'))) {
+    console.warn(`Could not download item data (${err.message}). Keeping the existing public/data files.`);
+    process.exit(0);
+  }
+  throw err;
+}
 
 // warframe.market item list: maps the game's uniqueName (gameRef) to the market slug and id.
 // Optional — if it fails, the site still works and just shows no prices.

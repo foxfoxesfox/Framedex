@@ -25,13 +25,15 @@ Set `WF_CACHE=some/folder` before `npm run build` to keep the raw downloads and 
 
 ## Deploy (Cloudflare Pages)
 
-1. Push this folder to a GitHub repo.
-2. In Cloudflare: Workers & Pages → Create → Pages → connect the repo.
-3. Build command: `npm run build` · Build output directory: `public`.
-4. Cloudflare picks up the `functions/` folder automatically, which gives you `/api/live`, `/api/price/:slug` and `/api/ducats` with edge caching.
-5. Add a custom domain (e.g. `wf.foxesvx.dev`).
+Live at `wf.foxesvx.dev`.
 
-Item data refreshes every time it deploys. To keep it fresh after game updates, trigger a redeploy (or add a Cloudflare deploy hook on a schedule).
+1. Push this folder to a GitHub repo.
+2. In Cloudflare: Workers & Pages → Create → Pages → Connect to Git → pick the repo.
+3. Framework preset: None · Build command: `npm run build` · Build output directory: `public`. Node 20 is pinned by `.node-version`.
+4. Cloudflare picks up the `functions/` folder automatically, which gives you `/api/live`, `/api/price/:slug` and `/api/ducats` with edge caching.
+5. Custom domains → add `wf.foxesvx.dev`.
+
+Item data refreshes every time it deploys. If WFCD can't be reached during a build, the build keeps the data already in `public/data` instead of failing. To keep data fresh after game updates, trigger a redeploy (or add a Cloudflare deploy hook on a schedule).
 
 ## Files
 
@@ -40,6 +42,7 @@ Item data refreshes every time it deploys. To keep it fresh after game updates, 
 - `functions/api/live.js`: world-state proxy (Baro, fissures, sortie, cycles, Nightwave, invasions), cached 60 seconds
 - `functions/api/price/[slug].js`: current warframe.market orders for one item, cached 3 minutes
 - `functions/api/ducats.js`: warframe.market's daily price data for all prime parts and sets, cached an hour
+- `lib/edge-cache.js`: shared edge-cache helper for the functions (kept outside `functions/` so it isn't a route)
 - `scripts/dev.mjs`: local server that also runs the functions
 
 Prices marked "≈" come from warframe.market's daily summary data and are estimates; "cheapest seller online" is live.
