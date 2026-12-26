@@ -112,11 +112,11 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
   display: flex; gap: 26px; align-items: center; overflow-x: auto; scrollbar-width: none;
   padding: 8px 24px; font-size: var(--fs-meta); white-space: nowrap; min-height: 37px;
   background: var(--magenta); color: var(--on-color);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(90deg, #120d22 calc(100% - 48px), transparent);
 }
 .ticker::-webkit-scrollbar { display: none; }
 .ticker .muted, .ticker .cd { color: var(--on-color); }
-.tick { display: inline-flex; gap: 6px; align-items: center; color: rgba(18, 13, 34, .78); font-weight: 500; }
+.tick { display: inline-flex; gap: 6px; align-items: center; color: var(--on-color); font-weight: 500; }
 .tick b { color: var(--on-color); font-weight: 700; }
 .tick b[class^="st-"] { color: var(--on-color); }
 .tick .dot { width: 8px; height: 8px; border-radius: 2px; background: var(--on-color); }
@@ -202,8 +202,8 @@ a.badge.live:hover { background: #7ff0f2; }
 /* detail */
 .detail { animation: arrive .22s var(--ease); }
 @keyframes arrive { from { opacity: .35; transform: translateY(6px); } }
-.detail-close { display: inline-flex; gap: 5px; align-items: center; margin: 0 0 12px; padding: 5px 10px 5px 6px; color: inherit; text-decoration: none; font-size: var(--fs-meta); font-weight: 600; border-radius: 999px; background: rgba(18, 13, 34, .35); transition: background-color .15s; }
-.detail-close:hover { background: rgba(18, 13, 34, .6); }
+.detail-close { display: inline-flex; gap: 5px; align-items: center; margin: 0 0 12px; padding: 5px 10px 5px 6px; color: inherit; text-decoration: none; font-size: var(--fs-meta); font-weight: 600; border-radius: 999px; background: rgba(18, 13, 34, .82); color: var(--text); transition: background-color .15s; }
+.detail-close:hover { background: var(--on-color); }
 .detail-close .m { display: none; }
 
 /* the marquee: item header block filled with the item's category hue */
@@ -221,7 +221,7 @@ a.badge.live:hover { background: #7ff0f2; }
 .marquee .btn.on { background: transparent; border-color: var(--on-color); color: var(--on-color); }
 .marquee .btn.done { background: var(--on-color); color: var(--lime); }
 .nodename { color: var(--faint); font-style: italic; }
-.marquee .badge { color: var(--on-color); border-color: rgba(18, 13, 34, .45); background: rgba(255, 255, 255, .18); }
+.marquee .badge { color: var(--on-color); border-color: rgba(18, 13, 34, .45); background: rgba(18, 13, 34, .12); }
 .marquee .badge.prime { background: var(--on-color); color: var(--yellow); border-color: var(--on-color); }
 .marquee .badge.live { background: var(--on-color); color: var(--cyan); border-color: var(--on-color); }
 .marquee .badge.vaulted { border-style: dashed; background: transparent; }
@@ -324,16 +324,32 @@ a.pill:hover { border-color: var(--magenta); color: var(--magenta-ink); }
 .hiscore li { display: grid; grid-template-columns: 30px 58px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 2px; counter-increment: rank; }
 .hiscore li + li { border-top: 1px dashed var(--line-soft); }
 .hiscore li::before { content: counter(rank, decimal-leading-zero); font: 400 var(--fs-score)/1 var(--score); color: var(--faint); }
-.hiscore li:first-child::before { color: var(--yellow); }
-.hs-tag { font: 700 var(--fs-micro)/1 var(--body); letter-spacing: .06em; color: var(--on-color); background: var(--tier, var(--faint)); border-radius: 4px; padding: 5px 0; text-align: center; text-transform: uppercase; }
-.hs-name { min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hiscore.ranked li:first-child::before { color: var(--yellow); }
+.hs-tag { font: 700 var(--fs-micro)/1 var(--body); letter-spacing: .06em; color: var(--on-color); background: var(--tier, var(--faint)); border-radius: 4px; padding: 5px 4px; text-align: center; text-transform: uppercase; white-space: nowrap; }
+.hs-tag .short { display: none; }
+.hiscore.notag li { grid-template-columns: 30px minmax(0, 1fr) auto; }
+.hiscore.notag .hs-tag { display: none; }
+.hs-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .hs-name a { text-decoration: none; }
 .hs-name a:hover { color: var(--magenta-ink); text-decoration: underline; }
-.hs-name small { display: block; font-weight: 400; font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.hs-name small { display: block; font-weight: 400; font-size: var(--fs-meta); color: var(--muted); }
 .hs-score { font: 400 var(--fs-score)/1 var(--score); color: var(--yellow); white-space: nowrap; text-align: right; }
 .hs-score.soon { color: var(--magenta-ink); }
 .hs-score.cool { color: var(--text-2); }
 .hs-score .cd { color: inherit; font: inherit; }
+.hs-name small .cd { color: var(--text-2); }
+/* "N more relics / fissures" disclosure under a board */
+.more-list > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; color: var(--magenta-ink); font-weight: 700; font-size: var(--fs-meta); }
+.more-list > summary::-webkit-details-marker { display: none; }
+.more-list > summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); margin-left: 4px; }
+.more-list[open] > summary::after { transform: rotate(-135deg) translateY(-1px); }
+.more-list > .hiscore { margin-top: 8px; }
+.vaulted-drops { margin: 4px 0 0 46px; }
+.vaulted-drops > summary { color: var(--muted); font-weight: 600; }
+.vaulted-drops > .drops { padding-left: 0; }
+/* the part a search pointed at */
+.part.hit { margin: 0 -10px; padding: 12px 10px; border-radius: 10px; background: var(--magenta-wash); }
+.part.hit .nm { color: var(--magenta-ink); }
 /* unit letters and symbols beside pixel digits: small Rubik, so "19m 29s" and "≈5.7p" read naturally */
 .hs-score .u, .price-row dd .u, .value-grid dd .u { font: 600 var(--fs-meta)/1 var(--body); letter-spacing: 0; margin: 0 1px; }
 .price-row dd .u, .value-grid dd .u { font-size: var(--fs-ui); }
@@ -378,6 +394,7 @@ a.pill:hover { border-color: var(--magenta); color: var(--magenta-ink); }
 .thumb.glyph svg.i { width: 20px; height: 20px; }
 .thumb.lg.glyph svg.i { width: 40px; height: 40px; stroke-width: 1.6; }
 .marquee .thumb.glyph { color: var(--on-color); background: rgba(18, 13, 34, .2); }
+.clan-mark { padding: 10px; background: var(--bg) !important; }
 
 /* clan */
 .wish-list { list-style: none; margin: 0; padding: 0; }
@@ -415,7 +432,7 @@ a.pill:hover { border-color: var(--magenta); color: var(--magenta-ink); }
   .nav a { padding: 0 10px; }
   .nav a span { display: none; }
   .ticker, .layout, .foot { padding-left: 14px; padding-right: 14px; }
-  .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px 12px; padding: 0 14px; mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent); }
+  .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px 12px; padding: 0 14px; mask-image: linear-gradient(90deg, #120d22 calc(100% - 32px), transparent); }
   .chips::-webkit-scrollbar { display: none; }
   .chip { height: 38px; padding: 0 14px; }
   .toggle input { width: 18px; height: 18px; }
@@ -427,7 +444,13 @@ a.pill:hover { border-color: var(--magenta); color: var(--magenta-ink); }
   .stats { grid-template-columns: minmax(0, 1fr); }
   .drops, .part-src { padding-left: 0; margin-left: 0; }
   .btn { height: 40px; }
- .hiscore li { grid-template-columns: 24px 50px minmax(0, 1fr) auto; gap: 8px; }
+ .hiscore { padding: 8px 10px; }
+  .hiscore li { grid-template-columns: 22px 44px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 8px 0; }
+  .hiscore.notag li { grid-template-columns: 22px minmax(0, 1fr) auto; }
+  .hiscore li::before, .hs-tag, .hs-score { margin-top: 2px; }
+  .hs-tag .full { display: none; }
+  .hs-tag .short { display: inline; }
+  .vaulted-drops { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }

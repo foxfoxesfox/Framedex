@@ -1,12 +1,8 @@
 # Framedex by Planarcadia
 
-The Planarcadia clan's Warframe lookup tool. The arcade look is an original design inspired by the clan's namesake.
+Framedex is the Planarcadia clan's quick-lookup catalogue for Warframe. Its arcade look is an original design inspired by the clan's namesake, Planarcadia in Honkai: Star Rail. Search any Warframe, weapon, mod, arcane, relic, resource or mission to see:
 
-To fill in the clan page, edit `public/clan.json`: `tagline`, `about` (a short description) and `discord` (an invite link). Empty fields show as marked placeholders. Wishlists are saved on each device and shared with a link.
-
-A quick-lookup catalogue and wiki for Warframe. Search any Warframe, weapon, mod, arcane, relic, resource or mission to see:
-
-- how to get it, written out as a route (blueprint source, best place for each part, what's possible right now);
+- how to get it, written out as a route (blueprint source, best place for each part, which relics have a fissure open now);
 - where every part drops, with relic odds from Intact to Radiant and which relics are vaulted;
 - what it trades for on warframe.market, whether the set or the parts are cheaper, and which parts are better sold to Baro for ducats;
 - for relics, the average platinum per opening at Intact and Radiant;
@@ -22,6 +18,10 @@ npm run dev     # http://localhost:8787
 ```
 
 Set `WF_CACHE=some/folder` before `npm run build` to keep the raw downloads and rebuild offline.
+
+## Clan page
+
+Edit `public/clan.json` to fill in the clan page: `tagline`, `about` (a short description) and `discord` (an invite link). Empty fields show as marked placeholders. Wishlists are saved on each device and shared with a link.
 
 ## Deploy (Cloudflare Pages)
 
