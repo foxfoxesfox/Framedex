@@ -1,5 +1,18 @@
-// Framedex — quick-lookup catalogue for Warframe items.
+// Framedex by Planarcadia — quick-lookup catalogue for Warframe items.
 const IMG = 'https://cdn.warframestat.us/img/';
+// each category owns one cabinet colour (chips, row squares, the item marquee)
+const HUE = {
+  warframe: 'var(--magenta)', primary: 'var(--yellow)', secondary: 'var(--orange)', melee: 'var(--cyan)',
+  archwing: 'var(--violet)', companion: 'var(--lime)', mod: 'var(--cyan)', arcane: 'var(--violet)',
+  relic: 'var(--yellow)', resource: '#c9c0ea', all: 'var(--magenta)',
+};
+const TIER_HUE = { Lith: 'var(--lith)', Meso: 'var(--meso)', Neo: 'var(--neo)', Axi: 'var(--axi)', Requiem: 'var(--requiem)', Omnia: 'var(--omnia)' };
+const hueOf = it => (it.cat === 'relic' && TIER_HUE[it.tier]) || HUE[it.cat] || 'var(--magenta)';
+
+// wishlist: kept on this device, shared with clanmates by link
+const WISH_KEY = 'framedex.wishlist';
+const wish = new Set((() => { try { return JSON.parse(localStorage.getItem(WISH_KEY) || '[]'); } catch { return []; } })());
+const saveWish = () => { try { localStorage.setItem(WISH_KEY, JSON.stringify([...wish])); } catch { /* storage full or blocked */ } };
 const WS_DIRECT = 'https://api.warframestat.us/pc/?language=en';
 const PAGE = 80;
 
@@ -29,7 +42,15 @@ const ICONS = {
   down: '<path d="M6 9l6 6 6-6"/>',
   pin: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   bolt: '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
+  heart: '<path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/>',
+  share: '<circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.2 10.8l7.6-4M8.2 13.2l7.6 4"/>',
+  discord: '<path d="M8.5 7.5c2.3-.7 4.7-.7 7 0M7 16.5c3.3 1.3 6.7 1.3 10 0M8 7.6 6.5 5.5C5 6 3.8 6.8 3 7.9 2 11 2 14 3 17c1.2 1 2.6 1.6 4 2l1-2M16 7.6l1.5-2.1c1.5.5 2.7 1.3 3.5 2.4 1 3.1 1 6.1 0 9.1-1.2 1-2.6 1.6-4 2l-1-2"/><circle cx="9.3" cy="12.6" r="1.2"/><circle cx="14.7" cy="12.6" r="1.2"/>',
 };
+// a high-score board: rows of { tag, tier, name (html), sub, score, cls }
+const hiscore = (rows, cls = '') => `<ol class="hiscore ${cls}">${rows.map((r, i) => `<li>
+  <span class="hs-tag t-${esc(r.tier || '')}" ${r.hue ? `style="--tier:${r.hue}"` : ''}>${esc(r.tag)}</span>
+  <span class="hs-name">${r.name}${r.sub ? `<small>${r.sub}</small>` : ''}</span>
+  <span class="hs-score ${r.cls || ''}" style="--i:${i}">${r.score}</span></li>`).join('')}</ol>`;
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 const ARROW = '<span class="arrow" aria-hidden="true">→</span><span class="sr-only"> to </span>';
 
@@ -175,7 +196,7 @@ function clearFilters() {
 }
 
 function rowMeta(it) {
-  const bits = [esc(it.t || CAT_LABEL[it.cat])];
+  const bits = [`<span class="hue" style="--hue:${hueOf(it)}"></span>${esc(it.t || CAT_LABEL[it.cat])}`];
   if (it.mr) bits.push(`MR ${it.mr}`);
   if (it.mod?.compat && it.cat === 'mod') bits.push(esc(it.mod.compat));
   if (it.mod?.rarity) bits.push(`<span class="r-${esc(it.mod.rarity)}">${esc(it.mod.rarity)}</span>`);
@@ -202,7 +223,7 @@ function rowHTML(it, i) {
   return `<li><a class="row" href="#/i/${esc(it.id)}" data-i="${i}" ${state.current === it.id ? 'aria-current="true"' : ''}>
     ${img(it.img)}
     <span><div class="row-name">${esc(it.n)}</div><div class="row-meta">${rowMeta(it)}</div></span>
-    <span class="row-tags">${statusBadge(it)}</span></a></li>`;
+    <span class="row-tags">${wish.has(it.id) ? `<span class="wish-dot" title="On your wishlist">${icon('heart')}</span>` : ''}${statusBadge(it)}</span></a></li>`;
 }
 
 function renderMore() {
@@ -308,17 +329,20 @@ function renderDetail(it) {
   ].join('');
 
   const s = [];
-  s.push(`<div class="card"><a class="detail-close" href="#/"><span class="d">${icon('close')} Close</span><span class="m">${icon('back')} All items</span></a>
+  s.push(`<div class="card marquee" style="--hue:${hueOf(it)}"><a class="detail-close" href="#/"><span class="d">${icon('close')} Close</span><span class="m">${icon('back')} All items</span></a>
     <div class="hero">${img(it.img, 'thumb lg')}<div><h2>${esc(it.n)}</h2>
     <div class="sub">${esc(CAT_LABEL[it.cat] || '')}</div>
     <div class="tags">${tags.join('')}</div></div></div>
-    ${it.desc ? `<p class="desc">${esc(it.desc)}</p>` : ''}
-    ${facts ? `<dl class="facts">${facts}</dl>` : ''}
     <div class="actions">
+      ${wishButton(it)}
       ${it.wiki ? `<a class="btn" href="${esc(it.wiki)}" target="_blank" rel="noopener">Wiki ${icon('external')}</a>` : ''}
       ${it.m ? `<a class="btn" href="${marketURL(it.m)}" target="_blank" rel="noopener">warframe.market ${icon('external')}</a>` : ''}
       <button class="btn" id="copy-link" type="button">${icon('link')} <span>Copy link</span></button>
     </div></div>`);
+  // answer first: description and facts follow the route and the price
+  const infoCard = it.desc || facts ? `<div class="card info"><h2>About</h2>
+    ${it.desc ? `<p class="desc" style="margin-top:0">${esc(it.desc)}</p>` : ''}
+    ${facts ? `<dl class="facts">${facts}</dl>` : ''}</div>` : '';
 
   const route = howToGet(it);
   if (it.parts?.length) {
@@ -339,15 +363,20 @@ function renderDetail(it) {
   }
 
   if (it.m || (it.prime && it.parts?.some(p => p.m))) s.push(`<div class="card" id="price-card"><h2>Price <small>warframe.market · PC</small></h2><div class="price-body"><p class="muted">Loading prices…</p></div></div>`);
+  if (!it.rewards?.length) s.push(infoCard);
 
   if (it.rewards?.length) {
-    s.push(`<div class="card"><h2>Rewards <small>Intact${ARROW}Radiant</small></h2><table class="rewards">
-      <thead><tr><th>Item</th><th>Rarity</th><th class="num">Chance</th><th class="num">Price</th></tr></thead><tbody>
-      ${it.rewards.map(r => `<tr><td>${link(r.id, r.n)}</td><td class="r-${esc(r.r)}">${esc(r.r)}</td><td class="num">${r.ch}%${r.chR != null ? `${ARROW}${r.chR}%` : ''}</td><td class="num">${r.m ? `<span data-p48="${esc(r.m)}">…</span>` : '<span class="muted">–</span>'}</td></tr>`).join('')}
-      </tbody></table>
+    const RAR = { Common: ['Com', 'var(--common)'], Uncommon: ['Unc', 'var(--uncommon)'], Rare: ['Rare', 'var(--rare)'] };
+    s.push(`<div class="card"><h2>Rewards <small>odds Intact${ARROW}Radiant · price ≈</small></h2>
+      ${hiscore(it.rewards.map(r => ({
+        tag: (RAR[r.r] || [r.r || '?'])[0], hue: (RAR[r.r] || [])[1],
+        name: link(r.id, r.n), sub: `${r.ch}%${r.chR != null ? `${ARROW}${r.chR}%` : ''} · ${esc(r.r || '')}`,
+        score: r.m ? `<span data-p48="${esc(r.m)}">…</span>` : '–',
+      })))}
       <div class="relic-value" id="relic-value"></div></div>`);
     s.push(`<div class="card"><h2>How to get it</h2>${route.length ? `<div class="route">${route.map(l => `<p>${l}</p>`).join('')}</div>` : ''}
       ${it.drops?.length ? `<div class="label">Where this relic drops</div><ul class="drops flat">${dropsHTML(it.drops, 6)}</ul>` : ''}</div>`);
+    s.push(infoCard);
   }
 
   if (it.mod) {
@@ -403,7 +432,7 @@ async function fillPrices(it, view) {
 
   root.querySelectorAll('[data-p48]').forEach(el => {
     const p = p48.get(el.dataset.p48);
-    if (!p) { el.textContent = el.closest('td') ? '–' : ''; return; }
+    if (!p) { el.textContent = el.closest('td, .hs-score') ? '–' : ''; return; }
     if (el.classList.contains('pp')) {
       const ratio = el.dataset.ducats / p.p;
       el.innerHTML = `<span title="Estimate from warframe.market daily price data">≈${plat(p.p)}</span>${ratio >= 10 ? ' <span class="badge" title="At least 10 ducats per platinum: worth more sold to Baro">Better as ducats</span>' : ''}`;
@@ -510,7 +539,7 @@ async function renderLocation(slug, view) {
   const groups = new Map();
   for (const e of L.e) { const k = e[4] || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); }
   const ids = new Set(L.e.map(e => e[0]));
-  const html = [`<div class="card">${closeLink}
+  const html = [`<div class="card marquee" style="--hue:var(--cyan)">${closeLink}
     <div class="hero">${`<span class="thumb lg glyph">${icon('pin')}</span>`}<div><h2>${esc(L.n)}</h2>
     <div class="sub">${mission ? 'Mission' : 'Enemy or activity'} · ${fmt(ids.size)} ${ids.size === 1 ? 'item drops' : 'items drop'} here</div>
     ${fis ? `<div class="tags"><a class="badge live" href="#/farm">${icon('bolt')}${esc(fis.tier)} fissure here now${fis.isHard ? ' · Steel Path' : ''}</a></div>` : ''}</div></div>
@@ -540,8 +569,11 @@ async function renderFarm(view) {
   }, 0);
   const havePrices = p48.size > 0;
 
-  const html = [`<div class="card">${closeLink}<h2 class="page-title">Farm now</h2>
-    <p class="desc">What’s worth running right now: open Void Fissures with the relics that pay best for each tier, and invasions with useful rewards. Relic values are the average platinum per opening at Intact, estimated from warframe.market’s daily price data.</p></div>`];
+  const html = [`<div class="card marquee" style="--hue:var(--yellow)">${closeLink}<h2 class="page-title">Farm now</h2>
+    <p class="sub" style="margin:6px 0 0;max-width:62ch">The best relics to open in every fissure tier that’s open right now. Scores are the average platinum per opening at Intact, marked ≈ because they’re estimated from warframe.market’s daily price data.</p></div>`];
+
+  const wishRows = wishFarmRows(tiers);
+  if (wishRows.length) html.push(`<div class="card"><h2>For your wishlist <small>parts you can farm right now</small></h2>${hiscore(wishRows)}</div>`);
 
   if (!ws) html.push('<div class="card"><p style="margin:0">Live game data isn’t available right now, so open fissures can’t be shown.</p></div>');
   for (const tier of TIERS) {
@@ -551,12 +583,11 @@ async function renderFarm(view) {
     const best = relics.filter(r => r.tier === tier).map(r => ({ r, v: havePrices ? value(r) : ducatValue(r) })).sort((a, b) => b.v - a.v).slice(0, 5);
     const counts = [t.normal.length && `${t.normal.length} normal`, t.hard.length && `${t.hard.length} Steel Path`, t.storm.length && `${t.storm.length} Void Storm`].filter(Boolean).join(' · ');
     html.push(`<div class="card"><h2>${esc(tier)} fissures <small>${counts}</small></h2>
-      ${best.length ? `<div class="label" style="margin-top:0">Best relics to open</div><ul class="drops flat">${best.map(({ r, v }) => {
+      ${best.length ? `<div class="label" style="margin-top:0">High scores · best relics to open</div>${hiscore(best.map(({ r, v }) => {
         const top = [...r.rewards].sort((a, b) => (p48.get(b.m)?.p ?? 0) - (p48.get(a.m)?.p ?? 0))[0];
-        return `<li><span class="loc"><a href="#/i/${esc(r.id)}">${esc(r.n)}</a> <span class="muted">best: ${esc(top.n)}</span></span><span class="ch"><b>${havePrices ? plat(v) : `${Math.round(v)} ducats`}</b></span></li>`;
-      }).join('')}</ul>` : (tier === 'Requiem' || tier === 'Omnia' ? '' : `<p class="note" style="margin-top:0">No unvaulted ${esc(tier)} relics in the data.</p>`)}
-      <div class="label">Open now</div>
-      <ul class="fiss">${list.map(f => `<li><span class="tier kind">${f.isHard ? 'Steel Path' : f.isStorm ? 'Storm' : 'Normal'}</span><span>${fisMission(f)} <span class="node">${fisWhere(f)}</span></span>${cd(f.expiry)}</li>`).join('')}</ul></div>`);
+        return { tag: tier, tier, name: `<a href="#/i/${esc(r.id)}">${esc(r.n)}</a>`, sub: `best: ${esc(top.n)}`, score: havePrices ? `≈${plat(v)}` : `≈${Math.round(v)}d` };
+      }))}` : (tier === 'Requiem' || tier === 'Omnia' ? '' : `<p class="note" style="margin-top:0">No unvaulted ${esc(tier)} relics in the data.</p>`)}
+      <div class="label">Open now · closing soonest first</div>${hiscore(list.map(fisRow))}</div>`);
   }
 
   const inv = (ws?.invasions || []).filter(i => !i.completed);
@@ -570,6 +601,83 @@ async function renderFarm(view) {
   showDetail(html.join(''), 'Farm now · Framedex');
 }
 
+// ---------- fissure rows, wishlist, clan ----------
+function fisRow(f) {
+  const kind = f.isHard ? 'Steel Path' : f.isStorm ? 'Void Storm' : '';
+  const soon = new Date(f.expiry) - Date.now() < 10 * 60 * 1000;
+  return { tag: f.tier, tier: f.tier, name: fisMission(f), sub: `${fisWhere(f)}${kind ? ` · ${kind}` : ''}`, score: cd(f.expiry), cls: soon ? 'soon' : '' };
+}
+
+// wishlist parts whose relics have a fissure of their tier open right now
+function wishFarmRows(tiers) {
+  const rows = [];
+  for (const id of wish) {
+    const it = state.byId.get(id);
+    if (!it) continue;
+    for (const p of it.parts || []) for (const d of p.drops || []) {
+      if (!d.id || d.vaulted) continue;
+      const tier = relicTier(d.l), t = tiers.get(tier);
+      if (!t || !(t.normal.length + t.hard.length)) continue;
+      rows.push({ tag: tier, tier, name: `<a href="#/i/${esc(d.id)}">${esc(d.l)}</a>`, sub: `${esc(p.n)} · ${d.ch}% at Intact`, score: `${t.normal.length + t.hard.length} open`, cls: 'cool', ch: d.ch });
+    }
+  }
+  return rows.sort((a, b) => b.ch - a.ch).slice(0, 8);
+}
+
+function wishButton(it) {
+  const on = wish.has(it.id);
+  return `<button class="btn ${on ? 'on' : 'primary'}" type="button" data-wish="${esc(it.id)}" aria-pressed="${on}">${icon('heart')} <span>${on ? 'On your wishlist' : 'Add to wishlist'}</span></button>`;
+}
+function toggleWish(id, btn) {
+  if (wish.has(id)) wish.delete(id); else wish.add(id);
+  saveWish();
+  if (btn) btn.outerHTML = wishButton(state.byId.get(id));
+  const row = document.querySelector(`.row[href="#/i/${CSS.escape(id)}"] .row-tags`);
+  if (row) row.innerHTML = `${wish.has(id) ? `<span class="wish-dot" title="On your wishlist">${icon('heart')}</span>` : ''}${statusBadge(state.byId.get(id))}`;
+}
+
+let clanPromise = null;
+const loadClan = () => (clanPromise ||= fetch('clan.json').then(r => (r.ok ? r.json() : {})).catch(() => ({})));
+
+async function renderClan(view) {
+  const clan = await loadClan();
+  if (view !== state.view) return;
+  const shared = (location.hash.match(/[?&]w=([^&]+)/) || [])[1];
+  const sharedIds = shared ? decodeURIComponent(shared).split(',').filter(id => state.byId.has(id)) : [];
+  const listHTML = (ids, removable) => ids.length ? `<ul class="wish-list">${ids.map(id => {
+    const it = state.byId.get(id);
+    const why = it.vaulted ? 'Vaulted · trade for it' : it.prime ? 'Relics drop now' : it.cat === 'mod' || it.cat === 'arcane' ? 'Drops or trade' : 'See how to get it';
+    return `<li>${img(it.img, 'thumb sm')}<span><a href="#/i/${esc(id)}">${esc(it.n)}</a><span class="why">${why}</span></span>
+      ${removable ? `<button class="icon-btn" type="button" data-unwish="${esc(id)}" aria-label="Remove ${esc(it.n)} from wishlist">${icon('close')}</button>` : '<span></span>'}</li>`;
+  }).join('')}</ul>` : '';
+
+  const html = [`<div class="card marquee" style="--hue:var(--magenta)">${closeLink}
+    <div class="hero"><span class="thumb lg glyph">${icon('heart')}</span><div><h2>${esc(clan.name || 'Planarcadia')}</h2>
+    <div class="sub">${esc(clan.tagline || 'Warframe clan · Framedex is our lookup tool')}</div></div></div></div>`];
+  // the owner fills these in public/clan.json; until then the gaps are marked, not hidden
+  html.push(`<div class="card"><h2>About the clan</h2>
+    ${clan.about ? `<p class="desc" style="margin-top:0">${esc(clan.about)}</p>` : '<p class="desc nodename" style="margin-top:0">Clan description: waiting on the clan owner.</p>'}
+    <div class="actions">${clan.discord
+      ? `<a class="btn primary" href="${esc(clan.discord)}" target="_blank" rel="noopener">${icon('discord')} Join our Discord</a>`
+      : `<button class="btn" type="button" disabled aria-disabled="true">${icon('discord')} Discord link not set yet</button>`}</div></div>`);
+  if (sharedIds.length) {
+    html.push(`<div class="card"><h2>A clanmate’s wishlist <small>${sharedIds.length} ${sharedIds.length === 1 ? 'item' : 'items'}</small></h2>${listHTML(sharedIds, false)}
+      <div class="actions"><button class="btn primary" type="button" id="wish-import">${icon('heart')} Add all to my wishlist</button></div></div>`);
+  }
+  const mine = [...wish].filter(id => state.byId.has(id));
+  html.push(`<div class="card"><h2>Your wishlist <small>${mine.length} ${mine.length === 1 ? 'item' : 'items'} · saved on this device</small></h2>
+    ${mine.length ? listHTML(mine, true) : '<p class="muted" style="margin:0">Nothing here yet. Open any item and press “Add to wishlist”. Farm now will then point out the fissures that drop your parts.</p>'}
+    ${mine.length ? `<div class="actions"><button class="btn primary" type="button" id="wish-share">${icon('share')} <span>Copy link for the clan</span></button><a class="btn" href="#/farm">${icon('bolt')} Farm my wishlist</a></div>` : ''}</div>`);
+  showDetail(html.join(''), `${clan.name || 'Planarcadia'} clan · Framedex`);
+
+  $('#wish-share')?.addEventListener('click', e => {
+    const b = e.currentTarget;
+    const url = `${location.origin}${location.pathname}#/clan?w=${encodeURIComponent([...wish].join(','))}`;
+    navigator.clipboard?.writeText(url).then(() => { b.classList.add('done'); b.innerHTML = `${icon('check')} <span>Link copied, paste it in clan chat</span>`; });
+  });
+  $('#wish-import')?.addEventListener('click', () => { sharedIds.forEach(id => wish.add(id)); saveWish(); renderClan(state.view); });
+}
+
 // ---------- routing ----------
 function route() {
   state.view++;
@@ -578,21 +686,23 @@ function route() {
   const item = (m = h.match(/^#\/i\/(.+)$/)) && state.byId.get(decodeURIComponent(m[1]));
   const loc = (m = h.match(/^#\/loc\/(.+)$/)) && decodeURIComponent(m[1]);
   const farm = h === '#/farm';
-  const page = item || loc || farm;
-  state.current = item ? item.id : loc ? 'loc:' + loc : farm ? 'farm' : null;
+  const clan = /^#\/clan(\?|$)/.test(h);
+  const page = item || loc || farm || clan;
+  state.current = item ? item.id : loc ? 'loc:' + loc : farm ? 'farm' : clan ? 'clan' : null;
   document.body.classList.toggle('item', !!page);
   document.body.classList.toggle('live', !page && h === '#/live');
-  document.querySelectorAll('.nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === h ? 'page' : 'false'));
+  document.querySelectorAll('.nav a').forEach(a => a.setAttribute('aria-current', h.split('?')[0] === a.getAttribute('href') ? 'page' : 'false'));
   document.querySelectorAll('.row[aria-current]').forEach(r => r.removeAttribute('aria-current'));
   if (item) document.querySelector(`.row[href="#/i/${CSS.escape(item.id)}"]`)?.setAttribute('aria-current', 'true');
   if (loc) document.querySelector(`.row[href="#/loc/${CSS.escape(loc)}"]`)?.setAttribute('aria-current', 'true');
   if (item) renderDetail(item);
   else if (loc) renderLocation(loc, state.view);
   else if (farm) renderFarm(state.view);
+  else if (clan) renderClan(state.view);
   else {
     $('#detail').hidden = true;
     $('#live').hidden = false;
-    document.title = 'Framedex · every Warframe item, part and relic';
+    document.title = 'Framedex by Planarcadia · every Warframe item, part and relic';
   }
   if (page && matchMedia('(max-width: 960px)').matches) window.scrollTo(0, 0);
 }
@@ -632,7 +742,7 @@ const nameLink = name => { const it = findByName(name); return it ? link(it.id, 
 // upstream sometimes sends raw internal names for new nodes ("TauNode156", "Convoy_defense")
 const rawNode = s => /^[A-Za-z]*Node\d+$/.test(s || '');
 const fisMission = f => esc((f.missionType || '').replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase()));
-const fisWhere = f => (rawNode(f.node) ? 'New node' : esc(f.node)) + (f.enemy && !rawNode(f.enemy) ? ` · ${esc(f.enemy)}` : '');
+const fisWhere = f => (rawNode(f.node) ? '<span class="nodename">Node name not in data yet</span>' : esc(f.node)) + (f.enemy && !rawNode(f.enemy) ? ` · ${esc(f.enemy)}` : '');
 
 function renderLive() {
   if (!ws) return;
@@ -653,21 +763,22 @@ function renderLive() {
 
   const cards = [`<div class="live-title"><h2>Now in Warframe</h2><span>PC · your local time</span></div>`];
 
+  // the signature board leads: open fissures, closing soonest first
+  const fis = (ws.fissures || []).filter(f => !f.expired && new Date(f.expiry) > now);
+  if (fis.length) {
+    const pick = f => fissMode === 'storm' ? f.isStorm : fissMode === 'hard' ? f.isHard && !f.isStorm : !f.isHard && !f.isStorm;
+    const list = fis.filter(pick).sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
+    cards.push(`<div class="card"><h2>Void Fissures <span class="seg" id="fiss-seg" role="group" aria-label="Fissure type">
+      ${[['normal', 'Normal'], ['hard', 'Steel Path'], ['storm', 'Void Storm']].map(([k, l]) => `<button type="button" data-mode="${k}" aria-pressed="${fissMode === k}">${l}</button>`).join('')}</span></h2>
+      ${list.length ? hiscore(list.map(fisRow)) : '<p class="muted" style="margin:0;font-size:13.5px">None of this type right now.</p>'}
+      <p class="note"><a href="#/farm" style="display:inline-flex;align-items:center;gap:4px">Which relics to open ${icon('next')}</a></p></div>`);
+  }
+
   if (cyc.length) cards.push(`<div class="card"><h2>Open worlds</h2><div class="cycles">${cyc.map(([n, c]) => `<div class="cycle"><div class="where">${n}</div><div class="state st-${esc(c.state)}">${esc(c.state)}</div><div class="left">${cd(c.expiry, 'changes in ')}</div></div>`).join('')}</div>
     ${ws.duviriCycle?.choices?.length ? `<div class="label">Circuit picks this week</div>${ws.duviriCycle.choices.map(ch => `<div class="pills" style="margin-bottom:6px">${ch.choices.map(c => { const it = findByName(c); return it ? `<a class="pill" href="#/i/${esc(it.id)}">${esc(c)}</a>` : `<span class="pill">${esc(c)}</span>`; }).join('')}</div>`).join('')}` : ''}</div>`);
 
   if (baro) cards.push(`<div class="card"><h2>Baro Ki'Teer <small>${baroHere ? `${esc(baro.location)} · leaves in ${cd(baro.expiry)}` : `arrives in ${cd(baro.activation)} · ${esc(baro.location)}`}</small></h2>
     ${baroHere && baro.inventory?.length ? `<ul class="baro-inv">${baro.inventory.map(i => `<li><span>${nameLink(i.item)}</span><span class="ducats">${fmt(i.ducats)} ducats <span class="cr">· ${fmt(i.credits)} cr</span></span></li>`).join('')}</ul>` : '<p class="muted" style="margin:0;font-size:13.5px">His stock shows up here when he arrives.</p>'}</div>`);
-
-  const fis = (ws.fissures || []).filter(f => !f.expired && new Date(f.expiry) > now);
-  if (fis.length) {
-    const pick = f => fissMode === 'storm' ? f.isStorm : fissMode === 'hard' ? f.isHard && !f.isStorm : !f.isHard && !f.isStorm;
-    const list = fis.filter(pick).sort((a, b) => TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier) || new Date(a.expiry) - new Date(b.expiry));
-    cards.push(`<div class="card"><h2>Void Fissures <span class="seg" id="fiss-seg" role="group" aria-label="Fissure type">
-      ${[['normal', 'Normal'], ['hard', 'Steel Path'], ['storm', 'Void Storm']].map(([k, l]) => `<button type="button" data-mode="${k}" aria-pressed="${fissMode === k}">${l}</button>`).join('')}</span></h2>
-      ${list.length ? `<ul class="fiss">${list.map(f => `<li><span class="tier">${esc(f.tier)}</span><span>${fisMission(f)} <span class="node">${fisWhere(f)}</span></span>${cd(f.expiry)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0;font-size:13.5px">None of this type right now.</p>'}
-      <p class="note"><a href="#/farm">Which relics to open →</a></p></div>`);
-  }
 
   if (ws.sortie?.variants?.length) cards.push(`<div class="card"><h2>Sortie <small>${esc(ws.sortie.boss)} · ${cd(ws.sortie.expiry)}</small></h2><ul class="list">
     ${ws.sortie.variants.map(v => `<li>${esc(v.missionType)} <span class="node">${esc(v.node)}</span><div class="sub">${esc(v.modifier)}</div></li>`).join('')}</ul></div>`);
@@ -704,7 +815,7 @@ function tickCountdowns() {
 
 // ---------- events ----------
 function bind() {
-  $('#cats').innerHTML = CATS.map(([k, l]) => `<button class="chip" type="button" role="tab" data-cat="${k}" aria-selected="${k === state.cat}">${l}</button>`).join('');
+  $('#cats').innerHTML = CATS.map(([k, l]) => `<button class="chip" type="button" role="tab" data-cat="${k}" aria-selected="${k === state.cat}" style="--hue:${HUE[k]}">${l}</button>`).join('');
   $('#cats').addEventListener('click', e => {
     const k = e.target.closest('.chip')?.dataset.cat; if (!k) return;
     state.cat = k;
@@ -740,6 +851,10 @@ function bind() {
   $('#f-sort').addEventListener('change', e => { state.sort = e.target.value; applyFilters(); });
   $('#rows').addEventListener('click', e => { if (e.target.closest('#clear-filters')) clearFilters(); });
   $('#detail').addEventListener('click', e => {
+    const w = e.target.closest('[data-wish]');
+    if (w) { toggleWish(w.dataset.wish, w); return; }
+    const u = e.target.closest('[data-unwish]');
+    if (u) { wish.delete(u.dataset.unwish); saveWish(); renderClan(state.view); return; }
     const b = e.target.closest('.more'); if (!b) return;
     const rest = JSON.parse(b.dataset.more);
     const ul = b.closest('ul');

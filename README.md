@@ -1,4 +1,8 @@
-# Framedex
+# Framedex by Planarcadia
+
+The Planarcadia clan's Warframe lookup tool. The arcade look is an original design inspired by the clan's namesake.
+
+To fill in the clan page, edit `public/clan.json`: `tagline`, `about` (a short description) and `discord` (an invite link). Empty fields show as marked placeholders. Wishlists are saved on each device and shared with a link.
 
 A quick-lookup catalogue and wiki for Warframe. Search any Warframe, weapon, mod, arcane, relic, resource or mission to see:
 

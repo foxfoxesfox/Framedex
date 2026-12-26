@@ -3,21 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Framedex · every Warframe item, part and relic</title>
-  <meta name="description" content="Search every Warframe, weapon, mod, arcane and relic. See how to get each item, where every part drops, what it trades for, and which relics are worth opening right now.">
-  <meta name="theme-color" content="#0b0f17">
+  <title>Framedex by Planarcadia · every Warframe item, part and relic</title>
+  <meta name="description" content="The Planarcadia clan's Warframe catalogue. Search every Warframe, weapon, mod, arcane and relic: how to get it, where every part drops, what it trades for, and which relics are worth opening right now.">
+  <meta name="theme-color" content="#120d22">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdn.warframestat.us" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="preload" href="fonts/Rubik-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="#/" aria-label="Framedex, back to start">
-      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 9v14l-12 7L4 23V9z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M16 8 22 11.5v9L16 24l-6-3.5v-9z" fill="currentColor"/></svg>
-      <span>Framedex</span>
+    <a class="brand" href="#/" aria-label="Framedex by Planarcadia, back to start">
+      <b>FRAMEDEX</b><small>by <em>Planarcadia</em></small>
     </a>
     <form class="search" role="search" onsubmit="return false">
       <label for="q" class="sr-only">Search items, parts, relics and missions</label>
@@ -27,6 +24,7 @@
     </form>
     <nav class="nav" aria-label="Pages">
       <a href="#/farm" aria-label="Farm now"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg><span>Farm now</span></a>
+      <a href="#/clan" aria-label="Clan"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg><span>Clan</span></a>
     </nav>
   </header>
 
@@ -57,13 +55,13 @@
 
     <aside class="side-pane" id="side">
       <div id="detail" class="detail" hidden></div>
-      <div id="live" class="live"><p class="muted pad">Loading live game data…</p></div>
+      <div id="live" class="live"><p class="muted">Loading live game data…</p></div>
     </aside>
   </main>
 
   <footer class="foot">
     <p>Item data from <a href="https://github.com/WFCD/warframe-items">WFCD warframe-items</a> · live data from <a href="https://docs.warframestat.us">warframestat.us</a> · prices from <a href="https://warframe.market">warframe.market</a> · <span id="built"></span></p>
-    <p>Fan-made and not affiliated with Digital Extremes. Warframe and its content are trademarks of Digital Extremes Ltd.</p>
+    <p>A fan-made tool by the Planarcadia clan. Not affiliated with Digital Extremes or HoYoverse. Warframe and its content are trademarks of Digital Extremes Ltd.; the clan name is a fan nod to Honkai: Star Rail.</p>
     <p><a href="https://foxesvx.dev">made by martin · foxesvx.dev</a></p>
   </footer>
 
