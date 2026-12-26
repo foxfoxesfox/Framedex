@@ -71,7 +71,8 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
   padding: 12px 24px; background: var(--bg);
   border-bottom: 1px solid var(--line-soft);
 }
-.brand { display: flex; align-items: baseline; gap: 8px; text-decoration: none; flex: none; line-height: 1; }
+.brand { display: flex; align-items: center; gap: 8px; text-decoration: none; flex: none; line-height: 1; }
+.brand-mark { width: 34px; height: 34px; margin-right: 2px; }
 .brand b { font: 400 24px/1 var(--marquee); color: var(--yellow); letter-spacing: .01em; }
 .brand small { font: 600 12px var(--body); color: var(--muted); letter-spacing: .02em; }
 .brand small em { font-style: normal; color: var(--magenta-ink); }
