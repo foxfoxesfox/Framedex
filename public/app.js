@@ -10,6 +10,7 @@ const CATS = [
 ];
 const CAT_LABEL = Object.fromEntries(CATS);
 const ORDER = CATS.map(c => c[0]);
+const TIERS = ['Lith', 'Meso', 'Neo', 'Axi', 'Requiem', 'Omnia'];
 const DMG_COLORS = {
   impact: '#8aa0c8', puncture: '#c9ced8', slash: '#e27a6f', heat: '#f29a4a', cold: '#8fd3ff',
   electricity: '#b98cff', toxin: '#8ee08a', blast: '#f2c94c', radiation: '#e0e36b', gas: '#9bd18a',
@@ -26,6 +27,8 @@ const ICONS = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   next: '<path d="M9 18l6-6-6-6"/>',
   down: '<path d="M6 9l6 6 6-6"/>',
+  pin: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+  bolt: '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
 };
 const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 const ARROW = '<span class="arrow" aria-hidden="true">→</span><span class="sr-only"> to </span>';
@@ -33,13 +36,21 @@ const ARROW = '<span class="arrow" aria-hidden="true">→</span><span class="sr-
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (typeof n === 'number' ? n.toLocaleString('en-US') : n);
+const plat = n => (n == null ? '–' : `${Math.round(n * 10) / 10}p`);
 const img = (name, cls = 'thumb') => name
   ? `<img class="${cls}" src="${IMG}${encodeURIComponent(name)}" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">`
   : `<span class="${cls}"></span>`;
 const link = (id, text) => (id ? `<a href="#/i/${esc(id)}">${esc(text)}</a>` : esc(text));
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const slugify = s => s.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const locSlug = l => slugify(String(l).replace(/,\s*Rotation [A-Z]$/, ''));
+const fmtDate = d => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
-const state = { items: [], byId: new Map(), byName: new Map(), q: '', cat: 'all', prime: false, unvaulted: false, tradable: false, sort: 'name', results: [], shown: 0, active: -1, current: null };
+const state = {
+  items: [], byId: new Map(), byName: new Map(), wfm: {}, locs: [], locSet: new Set(),
+  q: '', cat: 'all', prime: false, unvaulted: false, tradable: false, sort: 'name',
+  results: [], shown: 0, active: -1, current: null, view: 0,
+};
 
 // ---------- data ----------
 async function loadItems() {
@@ -47,37 +58,82 @@ async function loadItems() {
   if (!res.ok) throw new Error(res.status);
   const data = await res.json();
   state.items = data.items;
+  state.wfm = data.wfm || {};
+  state.locs = (data.locs || []).map(([slug, n, count]) => ({ loc: true, id: slug, n, count, _name: norm(n) }));
+  state.locSet = new Set(state.locs.map(l => l.id));
   for (const it of data.items) {
     state.byId.set(it.id, it);
     const key = norm(it.n);
     if (!state.byName.has(key)) state.byName.set(key, it);
     // haystack: name + type + part names + relic reward names, for "where does X come from" searches
-    it._name = norm(it.n);
+    it._name = key;
     it._hay = norm([it.n, it.t, it.mod?.compat, ...(it.parts || []).map(p => p.n), ...(it.rewards || []).map(r => r.n)].filter(Boolean).join(' '));
   }
-  $('#built').textContent = `data from ${new Date(data.built).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  $('#built').textContent = `data from ${fmtDate(data.built)}`;
 }
 const findByName = name => (name && state.byName.get(norm(name.replace(/ Blueprint$/i, '')))) || state.byName.get(norm(name || ''));
+
+// 48h prices for every prime part and set (one request, cached an hour at the edge)
+let p48Promise = null;
+function load48() {
+  p48Promise ||= fetch('/api/ducats').then(r => (r.ok ? r.json() : Promise.reject(r.status))).then(j => {
+    const m = new Map();
+    for (const [id, [p, v, d]] of Object.entries(j.prices || {})) { const s = state.wfm[id]; if (s) m.set(s, { p, v, d }); }
+    return m;
+  }).catch(() => new Map());
+  return p48Promise;
+}
+// live orders for one item
+const orderCache = new Map();
+function loadOrders(slug) {
+  if (!orderCache.has(slug)) orderCache.set(slug, fetch(`/api/price/${encodeURIComponent(slug)}`).then(r => (r.ok ? r.json() : null)).catch(() => null));
+  return orderCache.get(slug);
+}
+let locPromise = null;
+const loadLocations = () => (locPromise ||= fetch('data/locations.json').then(r => r.json()));
 
 function skeletonRows(n = 9) {
   $('#rows').innerHTML = Array.from({ length: n }, () => `<li class="skel"><div class="row"><span class="thumb"></span><span><i></i><i></i></span><span></span></div></li>`).join('');
   $('#count').textContent = 'Loading…';
 }
 
+// ---------- live context (fissures, Baro, invasions, Circuit) ----------
+let ws = null, fissMode = 'normal';
+function openFissures() {
+  const now = Date.now(), byTier = new Map();
+  for (const f of ws?.fissures || []) {
+    if (f.expired || new Date(f.expiry) <= now) continue;
+    const t = byTier.get(f.tier) || { normal: [], hard: [], storm: [] };
+    (f.isStorm ? t.storm : f.isHard ? t.hard : t.normal).push(f);
+    byTier.set(f.tier, t);
+  }
+  return byTier;
+}
+function liveSources() {
+  const out = new Map(); // normalized name -> label
+  const add = (name, label) => { if (name) out.set(norm(name.replace(/ Blueprint$/i, '')), label); };
+  const now = Date.now(), b = ws?.voidTrader;
+  if (b && new Date(b.activation) <= now && new Date(b.expiry) > now) for (const i of b.inventory || []) add(i.item, "Baro Ki'Teer has it");
+  for (const inv of ws?.invasions || []) if (!inv.completed) for (const side of [inv.attacker, inv.defender]) for (const c of side?.reward?.countedItems || []) add(c.type, 'Invasion reward now');
+  for (const ch of ws?.duviriCycle?.choices || []) for (const c of ch.choices || []) add(c, 'In the Circuit this week');
+  return out;
+}
+
 // ---------- list ----------
 function score(it, tokens, q) {
   if (!tokens.length) return 1;
-  for (const t of tokens) if (!it._hay.includes(t)) return 0;
+  for (const t of tokens) if (!(it._hay || it._name).includes(t)) return 0;
   if (it._name === q) return 100;
   if (q.startsWith(it._name + ' ')) return 90; // "rhino prime chassis" → Rhino Prime
-  if (it._name.startsWith(q)) return 80;
-  if (tokens.every(t => it._name.includes(t))) return 60;
+  if (it._name.startsWith(q)) return it.loc ? 70 : 80;
+  if (tokens.every(t => it._name.includes(t))) return it.loc ? 50 : 60;
   return 20; // matched through a part / reward / type
 }
 
 function applyFilters() {
   const q = norm(state.q);
   const tokens = q ? q.split(' ') : [];
+  const narrowed = state.cat !== 'all' || state.prime || state.unvaulted || state.tradable;
   const out = [];
   for (const it of state.items) {
     if (state.cat !== 'all' && it.cat !== state.cat) continue;
@@ -87,6 +143,7 @@ function applyFilters() {
     const s = score(it, tokens, q);
     if (s) out.push([s, it]);
   }
+  if (q.length >= 3 && !narrowed) for (const l of state.locs) { const s = score(l, tokens, q); if (s >= 50) out.push([s, l]); }
   const by = {
     // with no search in "All", group by category (Warframes first) instead of a pure A–Z list
     name: !tokens.length && state.cat === 'all'
@@ -100,12 +157,11 @@ function applyFilters() {
   state.shown = 0;
   state.active = tokens.length && state.results.length ? 0 : -1;
   $('#rows').innerHTML = '';
-  $('#count').textContent = `${fmt(state.results.length)} ${state.results.length === 1 ? 'item' : 'items'}`;
+  $('#count').textContent = `${fmt(state.results.length)} ${state.results.length === 1 ? 'result' : 'results'}`;
   $('#list-title').textContent = state.q ? `Results for “${state.q}”` : state.cat === 'all' ? 'All items' : CAT_LABEL[state.cat];
   if (!state.results.length) {
-    const narrowed = state.cat !== 'all' || state.prime || state.unvaulted || state.tradable;
-    $('#rows').innerHTML = `<li class="empty"><b>No items match${state.q ? ` “${esc(state.q)}”` : ''}</b>
-      ${narrowed ? 'Filters are narrowing the list. Clear them to search everything.' : 'Check the spelling, or search a part name like “chassis” or a relic like “lith g1”.'}
+    $('#rows').innerHTML = `<li class="empty"><b>Nothing matches${state.q ? ` “${esc(state.q)}”` : ''}</b>
+      ${narrowed ? 'Filters are narrowing the list. Clear them to search everything.' : 'Check the spelling, or search a part name like “chassis”, a relic like “lith g1”, or a mission like “fossa”.'}
       ${narrowed ? `<br><button class="btn" type="button" id="clear-filters">Clear filters</button>` : ''}</li>`;
   }
   renderMore();
@@ -138,6 +194,11 @@ function statusBadge(it) {
 }
 
 function rowHTML(it, i) {
+  if (it.loc) {
+    return `<li><a class="row" href="#/loc/${esc(it.id)}" data-i="${i}" ${state.current === 'loc:' + it.id ? 'aria-current="true"' : ''}>
+      <span class="thumb glyph">${icon('pin')}</span>
+      <span><div class="row-name">${esc(it.n)}</div><div class="row-meta">Drop location · ${fmt(it.count)} ${it.count === 1 ? 'drop' : 'drops'}</div></span><span></span></a></li>`;
+  }
   return `<li><a class="row" href="#/i/${esc(it.id)}" data-i="${i}" ${state.current === it.id ? 'aria-current="true"' : ''}>
     ${img(it.img)}
     <span><div class="row-name">${esc(it.n)}</div><div class="row-meta">${rowMeta(it)}</div></span>
@@ -159,15 +220,25 @@ function markActive() {
   if (el) { el.classList.add('kbd'); el.scrollIntoView({ block: 'nearest' }); }
 }
 
-// ---------- detail ----------
+// ---------- shared detail pieces ----------
 const fmtTime = s => { if (!s) return ''; const d = Math.floor(s / 86400), h = Math.round((s % 86400) / 3600); return d ? `${d}d${h ? ` ${h}h` : ''}` : h ? `${h}h` : `${Math.round(s / 60)}m`; };
 const chance = d => (d.chR != null ? `<b>${d.ch}%</b>${ARROW}${d.chR}%` : d.ch != null ? `<b>${d.ch}%</b>` : '');
+const relicTier = name => (name.match(/^(Lith|Meso|Neo|Axi|Requiem)/) || [])[1];
+const locLink = l => (state.locSet.has(locSlug(l)) ? `<a href="#/loc/${esc(locSlug(l))}">${esc(l)}</a>` : esc(l));
 
 function dropsHTML(drops, cap = 4) {
   if (!drops?.length) return '';
+  const tiers = openFissures();
   const li = d => {
-    const tag = d.vaulted ? '<span class="badge vaulted">Vaulted</span>' : d.id ? '<span class="badge avail">Available</span>' : '';
-    return `<li><span class="loc${d.vaulted ? ' vaulted' : ''}">${link(d.id, d.l)}${tag}</span><span class="ch">${chance(d)}</span></li>`;
+    let tag = '';
+    if (d.id) {
+      if (d.vaulted) tag = '<span class="badge vaulted">Vaulted</span>';
+      else {
+        const t = tiers.get(relicTier(d.l));
+        tag = t && (t.normal.length || t.hard.length) ? `<a class="badge live" href="#/farm" title="A ${esc(relicTier(d.l))} fissure is open right now">${icon('bolt')}Fissure open</a>` : '<span class="badge avail">Available</span>';
+      }
+    }
+    return `<li><span class="loc${d.vaulted ? ' vaulted' : ''}">${d.id ? link(d.id, d.l) : locLink(d.l)}${tag}</span><span class="ch">${chance(d)}</span></li>`;
   };
   const rest = drops.slice(cap);
   return drops.slice(0, cap).map(li).join('') +
@@ -175,44 +246,108 @@ function dropsHTML(drops, cap = 4) {
 }
 
 const stat = (k, v) => `<div class="stat"><dt>${esc(k)}</dt><dd>${v}</dd></div>`;
+const fact = (k, v) => (v == null || v === '' ? '' : `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`);
 const pips = n => `<span class="pips" role="img" aria-label="${n} of 5">${[1, 2, 3, 4, 5].map(i => `<span class="${i <= n ? 'on' : ''}"></span>`).join('')}</span>`;
+const isOwnBlueprint = (it, p) => norm(p.n) === norm(it.n + ' Blueprint');
+
+function marketURL(slug) { return `https://warframe.market/items/${encodeURIComponent(slug)}`; }
+
+// ---------- how to get it: a written route built from the data ----------
+function howToGet(it) {
+  const lines = [];
+  const parts = (it.parts || []).filter(p => p.drops?.length || p.ducats || isOwnBlueprint(it, p));
+  const tiers = openFissures();
+  if (it.parts?.length && it.prime) {
+    if (it.vaulted) {
+      lines.push(`${esc(it.n)} is vaulted, so its relics no longer drop in missions. Trading is the quickest way to get it${it.m ? `: sellers online right now start at <b data-set-price="${esc(it.m)}">…</b> for the set` : ''}.`);
+    } else {
+      const relicParts = parts.filter(p => p.drops?.some(d => d.id && !d.vaulted));
+      const openNow = relicParts.filter(p => p.drops.some(d => d.id && !d.vaulted && (tiers.get(relicTier(d.l))?.normal.length || tiers.get(relicTier(d.l))?.hard.length)));
+      lines.push(`Open the relics below in Void Fissures, then build it in the Foundry.${ws ? ` Right now ${openNow.length} of ${relicParts.length} parts have a matching fissure open.` : ''}`);
+    }
+  } else if (it.parts?.length) {
+    const bp = it.parts.find(p => isOwnBlueprint(it, p));
+    if (bp?.drops?.length) lines.push(`The blueprint drops from ${locLink(bp.drops[0].l)}${bp.drops[0].ch ? ` (${bp.drops[0].ch}%)` : ''}.`);
+    else if (it.bpDrops?.length) lines.push(`The blueprint drops from ${locLink(it.bpDrops[0].l)}${it.bpDrops[0].ch ? ` (${it.bpDrops[0].ch}%)` : ''}.`);
+    else if (it.build?.bp) lines.push(`Buy the blueprint in the Market for ${fmt(it.build.bp)} credits.`);
+    else lines.push('The blueprint isn’t a mission drop. It usually comes from a quest, the Clan Dojo or a vendor.');
+    const where = [...new Set(it.parts.filter(p => !isOwnBlueprint(it, p) && p.drops?.length).map(p => p.drops[0].l))];
+    if (where.length) lines.push(`The parts drop from ${where.slice(0, 3).map(locLink).join(where.length === 2 ? ' and ' : ', ')}${where.length > 3 ? ` and ${where.length - 3} more places` : ''}.`);
+    if (it.build?.plat) lines.push(`Or buy it ready-built in the Market for ${fmt(it.build.plat)} platinum.`);
+  } else if (it.drops?.length && it.cat !== 'relic') {
+    const best = it.drops[0];
+    lines.push(`Drops from ${it.drops.length >= 12 ? 'many places' : `${it.drops.length} ${it.drops.length === 1 ? 'place' : 'places'}`}. Best odds: ${best.id ? link(best.id, best.l) : locLink(best.l)}${best.ch ? ` at ${best.ch}%` : ''}.`);
+    if (it.tradable) lines.push('Or trade for it with other players.');
+  } else if (it.cat === 'relic') {
+    if (it.vaulted) lines.push('This relic is vaulted, so it no longer drops. Trade for it, or wait for Prime Resurgence to bring it back.');
+    else if (it.drops?.length) lines.push(`Best odds: ${locLink(it.drops[0].l)} at ${it.drops[0].ch}%. Open it in ${/^[AEIOU]/.test(it.tier) ? 'an' : 'a'} ${esc(it.tier)} fissure.`);
+  } else if (it.cat !== 'resource') {
+    lines.push('No mission drops are listed for this. It likely comes from a vendor, syndicate, event or Baro Ki’Teer.');
+    if (it.tradable) lines.push('Or trade for it with other players.');
+  }
+  return lines;
+}
 
 function renderDetail(it) {
+  const live = liveSources().get(it._name);
   const tags = [`<span class="badge">${esc(it.t || CAT_LABEL[it.cat])}</span>`];
   if (it.prime) tags.push('<span class="badge prime">Prime</span>');
   const sb = statusBadge(it); if (sb) tags.push(sb);
-  if (it.mr) tags.push(`<span class="badge">MR ${it.mr}</span>`);
+  if (live) tags.push(`<a class="badge live" href="#/live">${icon('bolt')}${esc(live)}</a>`);
   if (it.tradable) tags.push('<span class="badge">Tradable</span>');
+
+  const ducatsTotal = (it.parts || []).reduce((t, p) => t + (p.ducats || 0) * (p.qty || 1), 0);
+  const facts = [
+    fact('Mastery rank', it.mr ? `MR ${it.mr}` : null),
+    fact('Build cost', it.build?.credits ? `${fmt(it.build.credits)} cr${it.build.time ? ` · ${fmtTime(it.build.time)}` : ''}` : null),
+    fact('Blueprint', it.build?.bp ? `${fmt(it.build.bp)} cr` : null),
+    fact('Market price', it.build?.plat ? `${fmt(it.build.plat)} platinum` : null),
+    fact('Ducats', ducatsTotal ? `${fmt(ducatsTotal)} for all parts` : null),
+    fact('Vaulted since', it.vaultDate ? fmtDate(it.vaultDate) : null),
+    fact('Released', it.added ? fmtDate(it.added) : null),
+  ].join('');
 
   const s = [];
   s.push(`<div class="card"><a class="detail-close" href="#/"><span class="d">${icon('close')} Close</span><span class="m">${icon('back')} All items</span></a>
     <div class="hero">${img(it.img, 'thumb lg')}<div><h2>${esc(it.n)}</h2>
-    <div class="sub">${esc(CAT_LABEL[it.cat] || '')}${it.added ? ` · added ${esc(it.added.slice(0, 4))}` : ''}</div>
+    <div class="sub">${esc(CAT_LABEL[it.cat] || '')}</div>
     <div class="tags">${tags.join('')}</div></div></div>
     ${it.desc ? `<p class="desc">${esc(it.desc)}</p>` : ''}
+    ${facts ? `<dl class="facts">${facts}</dl>` : ''}
     <div class="actions">
       ${it.wiki ? `<a class="btn" href="${esc(it.wiki)}" target="_blank" rel="noopener">Wiki ${icon('external')}</a>` : ''}
-      ${marketLink(it)}
+      ${it.m ? `<a class="btn" href="${marketURL(it.m)}" target="_blank" rel="noopener">warframe.market ${icon('external')}</a>` : ''}
       <button class="btn" id="copy-link" type="button">${icon('link')} <span>Copy link</span></button>
     </div></div>`);
 
+  const route = howToGet(it);
   if (it.parts?.length) {
-    const ducats = it.parts.reduce((t, p) => t + (p.ducats || 0) * (p.qty || 1), 0);
-    const meta = [it.build?.credits && `${fmt(it.build.credits)} credits`, it.build?.time && fmtTime(it.build.time), ducats && `${ducats} ducats in parts`].filter(Boolean).join(' · ');
-    s.push(`<div class="card"><h2>How to build <small>${meta}</small></h2>
-      ${it.parts.map(p => `<div class="part"><div class="part-head">${img(p.img, 'thumb sm')}
-        <div><div class="nm">${p.id ? link(p.id, p.n) : esc(p.n)}</div>${p.qty > 1 ? `<div class="meta">×${fmt(p.qty)}</div>` : ''}</div>
-        ${p.ducats ? `<span class="ducats">${p.ducats} ducats</span>` : '<span></span>'}</div>
-        ${p.drops?.length ? `<ul class="drops">${dropsHTML(p.drops)}</ul>` : ''}</div>`).join('')}
-      ${it.bpDrops?.length ? `<div class="label">Blueprint drops from</div><ul class="drops flat">${dropsHTML(it.bpDrops)}</ul>` : ''}
-      ${it.build?.plat ? `<p class="note">Or buy it pre-built from the in-game market for ${fmt(it.build.plat)} platinum.</p>` : ''}</div>`);
+    s.push(`<div class="card"><h2>How to get it</h2>
+      ${route.length ? `<div class="route">${route.map(l => `<p>${l}</p>`).join('')}</div>` : ''}
+      <div class="label">Parts${it.build?.credits ? ` <span class="muted">· ${fmt(it.build.credits)} credits and ${fmtTime(it.build.time)} to build</span>` : ''}</div>
+      ${it.parts.map(p => {
+        const own = isOwnBlueprint(it, p) && !p.drops?.length;
+        const src = own ? (it.bpDrops?.length ? `<ul class="drops">${dropsHTML(it.bpDrops)}</ul>` : it.build?.bp ? `<p class="part-src">Market · ${fmt(it.build.bp)} credits</p>` : '') : p.drops?.length ? `<ul class="drops">${dropsHTML(p.drops)}</ul>` : '';
+        return `<div class="part"><div class="part-head">${img(p.img, 'thumb sm')}
+          <div><div class="nm">${p.id ? link(p.id, p.n) : esc(p.n)}</div>${p.qty > 1 ? `<div class="meta">×${fmt(p.qty)}</div>` : ''}</div>
+          <div class="part-val">${p.m && p.ducats ? `<span class="pp" data-p48="${esc(p.m)}" data-ducats="${p.ducats}"></span>` : ''}${p.ducats ? `<span class="ducats">${p.ducats} ducats</span>` : ''}</div></div>
+          ${src}</div>`;
+      }).join('')}</div>`);
+  } else if (route.length && it.cat !== 'relic') {
+    s.push(`<div class="card"><h2>How to get it</h2><div class="route">${route.map(l => `<p>${l}</p>`).join('')}</div>
+      ${it.drops?.length && it.cat !== 'relic' ? `<div class="label">${it.cat === 'resource' ? 'Drops from' : 'All sources'}</div><ul class="drops flat">${dropsHTML(it.drops, 6)}</ul>` : ''}</div>`);
   }
+
+  if (it.m || (it.prime && it.parts?.some(p => p.m))) s.push(`<div class="card" id="price-card"><h2>Price <small>warframe.market · PC</small></h2><div class="price-body"><p class="muted">Loading prices…</p></div></div>`);
 
   if (it.rewards?.length) {
     s.push(`<div class="card"><h2>Rewards <small>Intact${ARROW}Radiant</small></h2><table class="rewards">
-      <thead><tr><th>Item</th><th>Rarity</th><th class="num">Chance</th></tr></thead><tbody>
-      ${it.rewards.map(r => `<tr><td>${link(r.id, r.n)}</td><td class="r-${esc(r.r)}">${esc(r.r)}</td><td class="num">${r.ch}%${r.chR != null ? `${ARROW}${r.chR}%` : ''}</td></tr>`).join('')}
-      </tbody></table></div>`);
+      <thead><tr><th>Item</th><th>Rarity</th><th class="num">Chance</th><th class="num">Price</th></tr></thead><tbody>
+      ${it.rewards.map(r => `<tr><td>${link(r.id, r.n)}</td><td class="r-${esc(r.r)}">${esc(r.r)}</td><td class="num">${r.ch}%${r.chR != null ? `${ARROW}${r.chR}%` : ''}</td><td class="num">${r.m ? `<span data-p48="${esc(r.m)}">…</span>` : '<span class="muted">–</span>'}</td></tr>`).join('')}
+      </tbody></table>
+      <div class="relic-value" id="relic-value"></div></div>`);
+    s.push(`<div class="card"><h2>How to get it</h2>${route.length ? `<div class="route">${route.map(l => `<p>${l}</p>`).join('')}</div>` : ''}
+      ${it.drops?.length ? `<div class="label">Where this relic drops</div><ul class="drops flat">${dropsHTML(it.drops, 6)}</ul>` : ''}</div>`);
   }
 
   if (it.mod) {
@@ -244,9 +379,7 @@ function renderDetail(it) {
       ${it.abilities.map((a, i) => `<li><span class="n">${i + 1}</span><b>${esc(a.n)}</b><p>${esc(a.d)}</p></li>`).join('')}</ol></div>`);
   }
 
-  if (it.drops?.length) {
-    s.push(`<div class="card"><h2>${it.cat === 'relic' ? 'Where to get this relic' : 'Where it drops'}</h2><ul class="drops flat">${dropsHTML(it.drops, 6)}</ul></div>`);
-  } else if (it.cat === 'resource' && !it.parts) {
+  if (it.cat === 'resource' && !it.drops?.length) {
     const where = it.desc?.match(/Location:\s*(.+)/i);
     if (where) s.push(`<div class="card"><h2>Where to find it</h2><p style="margin:0">${esc(where[1])}</p></div>`);
   }
@@ -257,27 +390,81 @@ function renderDetail(it) {
       ${it.usedCount > it.usedIn.length ? `<span class="pill muted">and ${it.usedCount - it.usedIn.length} more</span>` : ''}</div></div>`);
   }
 
-  const el = $('#detail');
-  el.innerHTML = s.join('');
-  el.hidden = false;
-  el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
-  $('#live').hidden = true;
-  $('#side').scrollTop = 0;
-  document.title = `${it.n} · Framedex`;
-  $('#copy-link')?.addEventListener('click', e => {
-    const b = e.currentTarget;
-    navigator.clipboard?.writeText(location.href).then(() => {
-      b.classList.add('done'); b.innerHTML = `${icon('check')} <span>Link copied</span>`;
-      setTimeout(() => { b.classList.remove('done'); b.innerHTML = `${icon('link')} <span>Copy link</span>`; }, 1600);
-    });
-  });
+  showDetail(s.join(''), `${it.n} · Framedex`);
+  fillPrices(it, state.view);
 }
 
-function marketLink(it) {
-  if (!it.tradable) return '';
-  const slug = it.market || (['mod', 'arcane'].includes(it.cat) ? it.n.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') : it.prime ? it.n.toLowerCase().replace(/[^a-z0-9]+/g, '_') + '_set' : '');
-  return slug ? `<a class="btn" href="https://warframe.market/items/${esc(slug)}" target="_blank" rel="noopener">Prices ${icon('external')}</a>` : '';
+// prices arrive after the page renders; `view` guards against filling a page the user already left
+async function fillPrices(it, view) {
+  const needs48 = it.prime || it.cat === 'relic';
+  const [p48, orders] = await Promise.all([needs48 ? load48() : Promise.resolve(new Map()), it.m ? loadOrders(it.m) : Promise.resolve(null)]);
+  if (view !== state.view) return;
+  const root = $('#detail');
+
+  root.querySelectorAll('[data-p48]').forEach(el => {
+    const p = p48.get(el.dataset.p48);
+    if (!p) { el.textContent = el.closest('td') ? '–' : ''; return; }
+    if (el.classList.contains('pp')) {
+      const ratio = el.dataset.ducats / p.p;
+      el.innerHTML = `<span title="Estimate from warframe.market daily price data">≈${plat(p.p)}</span>${ratio >= 10 ? ' <span class="badge" title="At least 10 ducats per platinum: worth more sold to Baro">Better as ducats</span>' : ''}`;
+    } else el.textContent = plat(p.p);
+  });
+
+  const body = root.querySelector('#price-card .price-body');
+  if (body) {
+    const rows = [];
+    const online = o => o.s === 'ingame' || o.s === 'online';
+    const ranked = ['mod', 'arcane'].includes(it.cat) && it.mod?.rank;
+    const groups = ranked ? [['Unranked', o => !o.r], [`Rank ${it.mod.rank}`, o => o.r === it.mod.rank]] : [['', () => true]];
+    let setSell = null;
+    if (orders && !orders.missing) {
+      for (const [label, f] of groups) {
+        const sell = orders.sell.filter(o => online(o) && f(o)).map(o => o.p);
+        const buy = orders.buy.filter(o => online(o) && f(o)).map(o => o.p);
+        if (!sell.length && !buy.length) continue;
+        if (!label && sell.length) setSell = Math.min(...sell);
+        rows.push(`<div class="price-row">${label ? `<span class="price-label">${esc(label)}</span>` : ''}
+          <div><dt>Cheapest seller online</dt><dd>${sell.length ? plat(Math.min(...sell)) : '<span class="muted">none</span>'}</dd></div>
+          <div><dt>Best buy offer</dt><dd>${buy.length ? plat(Math.max(...buy)) : '<span class="muted">none</span>'}</dd></div></div>`);
+      }
+    }
+    const median = it.m && p48.get(it.m);
+    // set vs. parts
+    const tradeParts = (it.parts || []).filter(p => p.m);
+    if (it.prime && tradeParts.length) {
+      const priced = tradeParts.map(p => ({ p, price: p48.get(p.m)?.p }));
+      if (priced.every(x => x.price != null)) {
+        const sum = priced.reduce((t, x) => t + x.price * (x.p.qty || 1), 0);
+        // compare like with like: both sides from the same daily price data
+        const set = median?.p;
+        let verdict;
+        if (set != null) {
+          const diff = Math.round(Math.abs(set - sum));
+          verdict = `In warframe.market’s daily price data the parts come to about ${plat(sum)} and the set to about ${plat(set)}, so ${diff < 3 ? 'it makes little difference which you buy' : set < sum ? `the set is about ${diff}p cheaper` : `buying the parts one by one saves about ${diff}p`}. Live prices above can differ.`;
+        } else verdict = `In warframe.market’s daily price data the parts come to about ${plat(sum)} in total.`;
+        rows.push(`<p class="verdict">${verdict}</p>`);
+      }
+    }
+    const setEl = root.querySelector('[data-set-price]');
+    if (setEl) setEl.textContent = setSell != null ? plat(setSell) : median ? `about ${plat(median.p)}` : 'see warframe.market';
+    body.innerHTML = rows.length ? rows.join('') : `<p class="muted" style="margin:0">No current orders found. <a href="${marketURL(it.m || '')}" target="_blank" rel="noopener">Check warframe.market</a>.</p>`;
+  }
+
+  // relic: expected value per opening at Intact and Radiant
+  const rv = root.querySelector('#relic-value');
+  if (rv && it.rewards?.length) {
+    const ev = key => it.rewards.reduce((t, r) => t + ((r[key] ?? r.ch) / 100) * (p48.get(r.m)?.p ?? 0), 0);
+    const known = it.rewards.filter(r => r.m && p48.has(r.m)).length;
+    if (!known) { rv.innerHTML = ''; return; }
+    const intact = ev('ch'), radiant = ev('chR'), gain = radiant - intact;
+    const tiers = openFissures(), t = tiers.get(it.tier);
+    rv.innerHTML = `<dl class="value-grid">
+      <div><dt>Average value · Intact</dt><dd>${plat(intact)}</dd></div>
+      <div><dt>Average value · Radiant</dt><dd>${plat(radiant)}</dd></div></dl>
+      <p class="note">Estimated from warframe.market’s daily price data. Refining to Radiant (100 Void Traces) ${gain >= 0.5 ? `adds about ${plat(gain)} per opening` : 'barely changes the value'}.${t && (t.normal.length || t.hard.length) ? ` ${t.normal.length + t.hard.length} ${esc(it.tier)} ${t.normal.length + t.hard.length === 1 ? 'fissure is' : 'fissures are'} open right now. <a href="#/farm">See Farm now</a>.` : ''}</p>`;
+  }
 }
+
 function dmgHTML(dmg) {
   const total = Object.values(dmg).reduce((a, b) => a + b, 0) || 1;
   const e = Object.entries(dmg).sort((a, b) => b[1] - a[1]);
@@ -286,31 +473,137 @@ function dmgHTML(dmg) {
     <div class="dmglegend">${e.map(([k, v]) => `<span><i style="background:${DMG_COLORS[k] || '#888'}"></i>${esc(name(k))}<b>${fmt(v)}</b></span>`).join('')}</div>`;
 }
 
+function showDetail(html, title) {
+  const el = $('#detail');
+  el.innerHTML = html;
+  el.hidden = false;
+  el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  $('#live').hidden = true;
+  $('#side').scrollTop = 0;
+  document.title = title;
+  $('#copy-link')?.addEventListener('click', e => {
+    const b = e.currentTarget;
+    navigator.clipboard?.writeText(location.href).then(() => {
+      b.classList.add('done'); b.innerHTML = `${icon('check')} <span>Link copied</span>`;
+      setTimeout(() => { b.classList.remove('done'); b.innerHTML = `${icon('link')} <span>Copy link</span>`; }, 1600);
+    });
+  });
+}
+const closeLink = `<a class="detail-close" href="#/"><span class="d">${icon('close')} Close</span><span class="m">${icon('back')} All items</span></a>`;
+
+// ---------- location pages ----------
+function fissureAt(base) {
+  // "Venus/Fossa (Assassination)" ↔ fissure node "Fossa (Venus)"
+  const m = base.match(/^([^/]+)\/([^(]+?)\s*\(/);
+  if (!m) return null;
+  const node = `${m[2].trim()} (${m[1].trim()})`;
+  return (ws?.fissures || []).find(f => !f.expired && new Date(f.expiry) > Date.now() && f.node === node) || null;
+}
+async function renderLocation(slug, view) {
+  showDetail(`<div class="card">${closeLink}<p class="muted">Loading drops…</p></div>`, 'Framedex');
+  let L;
+  try { L = (await loadLocations())[slug]; } catch { L = null; }
+  if (view !== state.view) return;
+  if (!L) { showDetail(`<div class="card">${closeLink}<h2>Location not found</h2><p class="muted" style="margin:0">That location isn’t in the drop data. Try searching for it instead.</p></div>`, 'Framedex'); return; }
+  const mission = /\//.test(L.n);
+  const fis = fissureAt(L.n);
+  const groups = new Map();
+  for (const e of L.e) { const k = e[4] || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); }
+  const ids = new Set(L.e.map(e => e[0]));
+  const html = [`<div class="card">${closeLink}
+    <div class="hero">${`<span class="thumb lg glyph">${icon('pin')}</span>`}<div><h2>${esc(L.n)}</h2>
+    <div class="sub">${mission ? 'Mission' : 'Enemy or activity'} · ${fmt(ids.size)} ${ids.size === 1 ? 'item drops' : 'items drop'} here</div>
+    ${fis ? `<div class="tags"><a class="badge live" href="#/farm">${icon('bolt')}${esc(fis.tier)} fissure here now${fis.isHard ? ' · Steel Path' : ''}</a></div>` : ''}</div></div>
+    ${groups.size > 1 ? '<p class="desc">Endless missions reward from rotation A at first, then B and C as you stay longer.</p>' : ''}</div>`];
+  for (const [rot, list] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))) {
+    html.push(`<div class="card"><h2>${rot ? `Rotation ${esc(rot)}` : 'Drops'} <small>${list.length} ${list.length === 1 ? 'reward' : 'rewards'}</small></h2><ul class="drops flat">
+      ${list.map(([id, label, ch, r]) => { const it = state.byId.get(id); return `<li><span class="loc">${it ? `<a href="#/i/${esc(id)}">${esc(label)}</a>` : esc(label)}${r ? ` <span class="r-${esc(r)} rar">${esc(r)}</span>` : ''}</span><span class="ch"><b>${ch}%</b></span></li>`; }).join('')}
+    </ul></div>`);
+  }
+  showDetail(html.join(''), `${L.n} · Framedex`);
+}
+
+// ---------- farm now ----------
+async function renderFarm(view) {
+  showDetail(`<div class="card">${closeLink}<h2 class="page-title">Farm now</h2><p class="muted">Loading live missions and prices…</p></div>`, 'Farm now · Framedex');
+  const p48 = await load48();
+  if (!ws) await liveReady;
+  if (view !== state.view) return;
+  const tiers = openFissures();
+  const relics = state.items.filter(i => i.cat === 'relic' && !i.vaulted && i.rewards?.length);
+  const value = r => r.rewards.reduce((t, x) => t + (x.ch / 100) * (p48.get(x.m)?.p ?? 0), 0);
+  // fallback ranking when prices fail: ducats of the matching prime part ("X Chassis Blueprint" reward ↔ "X Chassis" part)
+  const base = s => norm(s).replace(/ blueprint$/, '');
+  const ducatValue = r => r.rewards.reduce((t, x) => {
+    const part = x.id && state.byId.get(x.id)?.parts?.find(p => base(p.n) === base(x.n));
+    return t + (x.ch / 100) * (part?.ducats || 0);
+  }, 0);
+  const havePrices = p48.size > 0;
+
+  const html = [`<div class="card">${closeLink}<h2 class="page-title">Farm now</h2>
+    <p class="desc">What’s worth running right now: open Void Fissures with the relics that pay best for each tier, and invasions with useful rewards. Relic values are the average platinum per opening at Intact, estimated from warframe.market’s daily price data.</p></div>`];
+
+  if (!ws) html.push('<div class="card"><p style="margin:0">Live game data isn’t available right now, so open fissures can’t be shown.</p></div>');
+  for (const tier of TIERS) {
+    const t = tiers.get(tier);
+    if (!t || !(t.normal.length + t.hard.length + t.storm.length)) continue;
+    const list = [...t.normal, ...t.hard, ...t.storm].sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
+    const best = relics.filter(r => r.tier === tier).map(r => ({ r, v: havePrices ? value(r) : ducatValue(r) })).sort((a, b) => b.v - a.v).slice(0, 5);
+    const counts = [t.normal.length && `${t.normal.length} normal`, t.hard.length && `${t.hard.length} Steel Path`, t.storm.length && `${t.storm.length} Void Storm`].filter(Boolean).join(' · ');
+    html.push(`<div class="card"><h2>${esc(tier)} fissures <small>${counts}</small></h2>
+      ${best.length ? `<div class="label" style="margin-top:0">Best relics to open</div><ul class="drops flat">${best.map(({ r, v }) => {
+        const top = [...r.rewards].sort((a, b) => (p48.get(b.m)?.p ?? 0) - (p48.get(a.m)?.p ?? 0))[0];
+        return `<li><span class="loc"><a href="#/i/${esc(r.id)}">${esc(r.n)}</a> <span class="muted">best: ${esc(top.n)}</span></span><span class="ch"><b>${havePrices ? plat(v) : `${Math.round(v)} ducats`}</b></span></li>`;
+      }).join('')}</ul>` : (tier === 'Requiem' || tier === 'Omnia' ? '' : `<p class="note" style="margin-top:0">No unvaulted ${esc(tier)} relics in the data.</p>`)}
+      <div class="label">Open now</div>
+      <ul class="fiss">${list.map(f => `<li><span class="tier kind">${f.isHard ? 'Steel Path' : f.isStorm ? 'Storm' : 'Normal'}</span><span>${fisMission(f)} <span class="node">${fisWhere(f)}</span></span>${cd(f.expiry)}</li>`).join('')}</ul></div>`);
+  }
+
+  const inv = (ws?.invasions || []).filter(i => !i.completed);
+  if (inv.length) html.push(`<div class="card"><h2>Invasions <small>${inv.length} active</small></h2><ul class="list">${inv.map(i => {
+    const rw = side => (side?.reward?.countedItems || []).map(c => `${c.count > 1 ? c.count + '× ' : ''}${nameLink(c.type)}`).join(', ');
+    const a = rw(i.attacker), d = rw(i.defender);
+    return `<li>${esc(i.desc)} <span class="node">${esc(i.node)}</span><div class="sub">${[a, d].filter(Boolean).join(' <span class="muted">or</span> ') || '<span class="muted">Credits only</span>'}</div></li>`;
+  }).join('')}</ul></div>`);
+
+  if (!havePrices) html.push('<div class="card"><p class="note" style="margin:0">Trade prices didn’t load, so relics are ranked by average ducat value instead.</p></div>');
+  showDetail(html.join(''), 'Farm now · Framedex');
+}
+
 // ---------- routing ----------
 function route() {
-  const m = location.hash.match(/^#\/i\/(.+)$/);
-  const it = m && state.byId.get(decodeURIComponent(m[1]));
-  state.current = it ? it.id : null;
-  document.body.classList.toggle('item', !!it);
-  document.body.classList.toggle('live', !it && location.hash === '#/live');
+  state.view++;
+  const h = location.hash;
+  let m;
+  const item = (m = h.match(/^#\/i\/(.+)$/)) && state.byId.get(decodeURIComponent(m[1]));
+  const loc = (m = h.match(/^#\/loc\/(.+)$/)) && decodeURIComponent(m[1]);
+  const farm = h === '#/farm';
+  const page = item || loc || farm;
+  state.current = item ? item.id : loc ? 'loc:' + loc : farm ? 'farm' : null;
+  document.body.classList.toggle('item', !!page);
+  document.body.classList.toggle('live', !page && h === '#/live');
+  document.querySelectorAll('.nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === h ? 'page' : 'false'));
   document.querySelectorAll('.row[aria-current]').forEach(r => r.removeAttribute('aria-current'));
-  if (it) {
-    document.querySelector(`.row[href="#/i/${CSS.escape(it.id)}"]`)?.setAttribute('aria-current', 'true');
-    renderDetail(it);
-    if (matchMedia('(max-width: 960px)').matches) window.scrollTo(0, 0);
-  } else {
+  if (item) document.querySelector(`.row[href="#/i/${CSS.escape(item.id)}"]`)?.setAttribute('aria-current', 'true');
+  if (loc) document.querySelector(`.row[href="#/loc/${CSS.escape(loc)}"]`)?.setAttribute('aria-current', 'true');
+  if (item) renderDetail(item);
+  else if (loc) renderLocation(loc, state.view);
+  else if (farm) renderFarm(state.view);
+  else {
     $('#detail').hidden = true;
     $('#live').hidden = false;
     document.title = 'Framedex · every Warframe item, part and relic';
   }
+  if (page && matchMedia('(max-width: 960px)').matches) window.scrollTo(0, 0);
 }
 
 // ---------- live world state ----------
-let ws = null, fissMode = 'normal';
+let liveResolve; const liveReady = new Promise(r => (liveResolve = r));
 function liveSkeleton() {
   $('#live').innerHTML = `<div class="live-title"><h2>Now in Warframe</h2><span>PC · your local time</span></div>` +
     [3, 6, 4].map(n => `<div class="card skel">${Array.from({ length: n }, () => '<i style="margin:10px 0"></i>').join('')}</div>`).join('');
 }
+let lastFetch = 0;
 async function loadLive() {
   lastFetch = Date.now();
   try {
@@ -319,10 +612,12 @@ async function loadLive() {
     ws = await res.json();
     renderLive();
   } catch {
-    if (ws) return; // keep the last good state on a failed refresh
-    $('#live').innerHTML = `<div class="live-title"><h2>Now in Warframe</h2></div><div class="card"><p style="margin:0">Couldn't reach the live game data. The catalogue still works, and this panel retries every 5 minutes.</p></div>`;
-    $('#ticker').innerHTML = '<span class="tick"><span class="dot off"></span>Live game data unavailable</span>';
+    if (!ws) {
+      $('#live').innerHTML = `<div class="live-title"><h2>Now in Warframe</h2></div><div class="card"><p style="margin:0">Couldn't reach the live game data. The catalogue still works, and this panel retries every 5 minutes.</p></div>`;
+      $('#ticker').innerHTML = '<span class="tick"><span class="dot off"></span>Live game data unavailable</span>';
+    }
   }
+  liveResolve();
 }
 
 function left(exp) {
@@ -334,6 +629,10 @@ function left(exp) {
 const cdText = (exp, prefix) => { const t = left(exp); return t === 'ended' ? 'updating…' : prefix + t; };
 const cd = (exp, prefix = '') => `<span class="cd" data-exp="${esc(exp)}" data-prefix="${esc(prefix)}">${cdText(exp, prefix)}</span>`;
 const nameLink = name => { const it = findByName(name); return it ? link(it.id, name) : esc(name); };
+// upstream sometimes sends raw internal names for new nodes ("TauNode156", "Convoy_defense")
+const rawNode = s => /^[A-Za-z]*Node\d+$/.test(s || '');
+const fisMission = f => esc((f.missionType || '').replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase()));
+const fisWhere = f => (rawNode(f.node) ? 'New node' : esc(f.node)) + (f.enemy && !rawNode(f.enemy) ? ` · ${esc(f.enemy)}` : '');
 
 function renderLive() {
   if (!ws) return;
@@ -363,11 +662,11 @@ function renderLive() {
   const fis = (ws.fissures || []).filter(f => !f.expired && new Date(f.expiry) > now);
   if (fis.length) {
     const pick = f => fissMode === 'storm' ? f.isStorm : fissMode === 'hard' ? f.isHard && !f.isStorm : !f.isHard && !f.isStorm;
-    const tiers = ['Lith', 'Meso', 'Neo', 'Axi', 'Requiem', 'Omnia'];
-    const list = fis.filter(pick).sort((a, b) => tiers.indexOf(a.tier) - tiers.indexOf(b.tier) || new Date(a.expiry) - new Date(b.expiry));
+    const list = fis.filter(pick).sort((a, b) => TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier) || new Date(a.expiry) - new Date(b.expiry));
     cards.push(`<div class="card"><h2>Void Fissures <span class="seg" id="fiss-seg" role="group" aria-label="Fissure type">
       ${[['normal', 'Normal'], ['hard', 'Steel Path'], ['storm', 'Void Storm']].map(([k, l]) => `<button type="button" data-mode="${k}" aria-pressed="${fissMode === k}">${l}</button>`).join('')}</span></h2>
-      ${list.length ? `<ul class="fiss">${list.map(f => `<li><span class="tier">${esc(f.tier)}</span><span>${esc(f.missionType)} <span class="node">${esc(f.node)} · ${esc(f.enemy)}</span></span>${cd(f.expiry)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0;font-size:13.5px">None of this type right now.</p>'}</div>`);
+      ${list.length ? `<ul class="fiss">${list.map(f => `<li><span class="tier">${esc(f.tier)}</span><span>${fisMission(f)} <span class="node">${fisWhere(f)}</span></span>${cd(f.expiry)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0;font-size:13.5px">None of this type right now.</p>'}
+      <p class="note"><a href="#/farm">Which relics to open →</a></p></div>`);
   }
 
   if (ws.sortie?.variants?.length) cards.push(`<div class="card"><h2>Sortie <small>${esc(ws.sortie.boss)} · ${cd(ws.sortie.expiry)}</small></h2><ul class="list">
@@ -393,12 +692,10 @@ function renderLive() {
   $('#fiss-seg')?.addEventListener('click', e => { const m = e.target.closest('button')?.dataset.mode; if (m) { fissMode = m; renderLive(); } });
 }
 
-let lastFetch = 0;
 function tickCountdowns() {
   let ended = false;
   document.querySelectorAll('.cd[data-exp]').forEach(el => {
-    const t = left(el.dataset.exp);
-    if (t === 'ended') ended = true;
+    if (left(el.dataset.exp) === 'ended') ended = true;
     el.textContent = cdText(el.dataset.exp, el.dataset.prefix);
   });
   // a cycle or mission just rolled over: fetch the next state instead of showing "ended" for minutes
@@ -427,7 +724,7 @@ function bind() {
     } else if (e.key === 'Enter') {
       flush();
       const it = state.results[Math.max(0, state.active)];
-      if (it) location.hash = `#/i/${it.id}`;
+      if (it) location.hash = it.loc ? `#/loc/${it.id}` : `#/i/${it.id}`;
     } else if (e.key === 'Escape') {
       e.target.value = ''; flush();
     }
@@ -456,7 +753,7 @@ function bind() {
 bind();
 skeletonRows();
 liveSkeleton();
-loadLive();
+loadLive().then(() => { if (state.items.length && state.current && !state.current.startsWith('loc:')) route(); });
 setInterval(tickCountdowns, 1000);
 setInterval(loadLive, 5 * 60 * 1000);
 try {

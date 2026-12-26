@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Framedex · every Warframe item, part and relic</title>
-  <meta name="description" content="Search every Warframe, weapon, mod, arcane and relic. See what each item is made of, where every part drops, and what's live in the game right now.">
+  <meta name="description" content="Search every Warframe, weapon, mod, arcane and relic. See how to get each item, where every part drops, what it trades for, and which relics are worth opening right now.">
   <meta name="theme-color" content="#0b0f17">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -20,11 +20,14 @@
       <span>Framedex</span>
     </a>
     <form class="search" role="search" onsubmit="return false">
-      <label for="q" class="sr-only">Search items, parts and relics</label>
+      <label for="q" class="sr-only">Search items, parts, relics and missions</label>
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-      <input id="q" type="search" placeholder="Search items, parts or relics" autocomplete="off" spellcheck="false">
+      <input id="q" type="search" placeholder="Search items, relics or missions" autocomplete="off" spellcheck="false">
       <kbd aria-hidden="true">/</kbd>
     </form>
+    <nav class="nav" aria-label="Pages">
+      <a href="#/farm" aria-label="Farm now"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg><span>Farm now</span></a>
+    </nav>
   </header>
 
   <div class="ticker" id="ticker" aria-label="Live in Warframe"><span class="muted">Loading live game data…</span></div>
@@ -59,7 +62,7 @@
   </main>
 
   <footer class="foot">
-    <p>Item data from <a href="https://github.com/WFCD/warframe-items">WFCD warframe-items</a> · live data from <a href="https://docs.warframestat.us">warframestat.us</a> · <span id="built"></span></p>
+    <p>Item data from <a href="https://github.com/WFCD/warframe-items">WFCD warframe-items</a> · live data from <a href="https://docs.warframestat.us">warframestat.us</a> · prices from <a href="https://warframe.market">warframe.market</a> · <span id="built"></span></p>
     <p>Fan-made and not affiliated with Digital Extremes. Warframe and its content are trademarks of Digital Extremes Ltd.</p>
     <p><a href="https://foxesvx.dev">made by martin · foxesvx.dev</a></p>
   </footer>

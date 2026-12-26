@@ -1,19 +1,30 @@
-// Tiny local server: serves public/ and runs functions/api/live.js at /api/live.
+// Tiny local server: serves public/ and runs the Pages Functions in functions/api.
 // Usage: node scripts/dev.mjs  →  http://localhost:8787
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, extname, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { onRequest } from '../functions/api/live.js';
+import { onRequest as live } from '../functions/api/live.js';
+import { onRequest as ducats } from '../functions/api/ducats.js';
+import { onRequest as price } from '../functions/api/price/[slug].js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const PORT = Number(process.env.PORT) || 8787;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
+// mirrors Cloudflare Pages file-based routing for the three functions
+function apiRoute(path) {
+  if (path === '/api/live') return [live, {}];
+  if (path === '/api/ducats') return [ducats, {}];
+  const m = path.match(/^\/api\/price\/([^/]+)$/);
+  if (m) return [price, { slug: decodeURIComponent(m[1]) }];
+}
+
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
-  if (url.pathname === '/api/live') {
-    const r = await onRequest({ request: new Request(url) });
+  const api = apiRoute(url.pathname);
+  if (api) {
+    const r = await api[0]({ request: new Request(url), params: api[1] });
     res.writeHead(r.status, Object.fromEntries(r.headers));
     return res.end(Buffer.from(await r.arrayBuffer()));
   }

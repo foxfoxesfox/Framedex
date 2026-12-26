@@ -1,11 +1,19 @@
 # Framedex
 
-A quick-lookup catalogue for Warframe. Search any Warframe, weapon, mod, arcane, relic or resource to see what it's built from and where each part drops, with relic odds from Intact to Radiant and which relics are vaulted. A side panel shows what's live in the game right now.
+A quick-lookup catalogue and wiki for Warframe. Search any Warframe, weapon, mod, arcane, relic, resource or mission to see:
+
+- how to get it, written out as a route (blueprint source, best place for each part, what's possible right now);
+- where every part drops, with relic odds from Intact to Radiant and which relics are vaulted;
+- what it trades for on warframe.market, whether the set or the parts are cheaper, and which parts are better sold to Baro for ducats;
+- for relics, the average platinum per opening at Intact and Radiant;
+- for missions and enemies, everything that drops there.
+
+A Farm now page matches open Void Fissures to the unvaulted relics worth opening, and a side panel shows what's live in the game.
 
 ## Run it locally
 
 ```
-npm run build   # downloads WFCD data → public/data/items.json
+npm run build   # downloads WFCD data → public/data/items.json and locations.json
 npm run dev     # http://localhost:8787
 ```
 
@@ -16,16 +24,20 @@ Set `WF_CACHE=some/folder` before `npm run build` to keep the raw downloads and 
 1. Push this folder to a GitHub repo.
 2. In Cloudflare: Workers & Pages → Create → Pages → connect the repo.
 3. Build command: `npm run build` · Build output directory: `public`.
-4. The `functions/` folder is picked up automatically, which gives you `/api/live` with 60-second edge caching.
+4. Cloudflare picks up the `functions/` folder automatically, which gives you `/api/live`, `/api/price/:slug` and `/api/ducats` with edge caching.
 5. Add a custom domain (e.g. `wf.foxesvx.dev`).
 
 Item data refreshes every time it deploys. To keep it fresh after game updates, trigger a redeploy (or add a Cloudflare deploy hook on a schedule).
 
 ## Files
 
-- `scripts/build-data.mjs`: pulls the WFCD category files and slims them to one `items.json` (about 3 MB, 430 KB gzipped)
+- `scripts/build-data.mjs`: pulls the WFCD category files and warframe.market's item list, and writes `items.json` (about 3.5 MB, 490 KB gzipped) and `locations.json` (about 1 MB, 135 KB gzipped, loaded only on location pages)
 - `public/`: the site (`index.html`, `style.css`, `app.js`)
-- `functions/api/live.js`: world-state proxy (Baro, fissures, sortie, cycles, Nightwave, invasions)
-- `scripts/dev.mjs`: local server that also runs the function
+- `functions/api/live.js`: world-state proxy (Baro, fissures, sortie, cycles, Nightwave, invasions), cached 60 seconds
+- `functions/api/price/[slug].js`: current warframe.market orders for one item, cached 3 minutes
+- `functions/api/ducats.js`: warframe.market's daily price data for all prime parts and sets, cached an hour
+- `scripts/dev.mjs`: local server that also runs the functions
 
-Data: [WFCD/warframe-items](https://github.com/WFCD/warframe-items) and [warframestat.us](https://docs.warframestat.us). Fan-made and not affiliated with Digital Extremes.
+Prices marked "≈" come from warframe.market's daily summary data and are estimates; "cheapest seller online" is live.
+
+Data: [WFCD/warframe-items](https://github.com/WFCD/warframe-items), [warframestat.us](https://docs.warframestat.us) and [warframe.market](https://warframe.market). Fan-made and not affiliated with Digital Extremes.

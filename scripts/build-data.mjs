@@ -28,6 +28,45 @@ async function load(name) {
 
 const raw = Object.fromEntries(await Promise.all(FILES.map(async f => [f, await load(f)])));
 
+// warframe.market item list: maps the game's uniqueName (gameRef) to the market slug and id.
+// Optional — if it fails, the site still works and just shows no prices.
+async function loadMarket() {
+  const cached = CACHE && join(CACHE, 'wfm-items.json');
+  try {
+    let text;
+    if (cached && existsSync(cached)) text = await readFile(cached, 'utf8');
+    else {
+      const res = await fetch('https://api.warframe.market/v2/items', { headers: { accept: 'application/json', language: 'en', platform: 'pc', 'user-agent': 'Framedex/1.0 (Warframe item catalogue fan site)' } });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      text = await res.text();
+      if (cached) { await mkdir(CACHE, { recursive: true }); await writeFile(cached, text); }
+    }
+    return JSON.parse(text).data || [];
+  } catch (err) {
+    console.warn('warframe.market item list unavailable, building without prices:', err.message);
+    return [];
+  }
+}
+const marketList = await loadMarket();
+const wfm = new Map(marketList.filter(m => m.gameRef).map(m => [m.gameRef, m]));
+const wfmSlug = (...refs) => { for (const r of refs) { const m = r && wfm.get(r); if (m) return m.slug; } };
+// prime parts and sets: id -> slug, so the client can read the bulk 48h price feed (keyed by market id)
+const wfmPrimeIds = Object.fromEntries(marketList.filter(m => m.tags?.includes('prime')).map(m => [m.id, m.slug]));
+
+// drop-location index: location slug -> entries [itemId, label, chance, rarity, rotation]
+const locIndex = new Map();
+function addLoc(location, itemId, label, chance, rarity) {
+  if (!location || !itemId || /(?:Lith|Meso|Neo|Axi|Requiem|Vanguard) \S+ Relic/.test(location)) return;
+  const m = location.match(/^(.*?),\s*Rotation ([A-Z])$/);
+  const base = (m ? m[1] : location).trim();
+  const key = slugify(base);
+  if (!key) return;
+  if (!locIndex.has(key)) locIndex.set(key, { n: base, e: new Map() });
+  const k = `${itemId}|${label}|${m ? m[2] : ''}`;
+  const prev = locIndex.get(key).e.get(k);
+  if (!prev || prev[2] < chance) locIndex.get(key).e.set(k, [itemId, label, round(chance), rarity || '', m ? m[2] : '']);
+}
+
 // ---------- helpers ----------
 const slugify = s => s.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const round = (n, p = 2) => (typeof n === 'number' ? Math.round(n * 10 ** p) / 10 ** p : undefined);
@@ -114,12 +153,14 @@ for (const [base, g] of relicGroups) {
   const radiant = g.ref.Radiant?.rewards || [];
   const rewards = intact.map(rw => {
     const rad = radiant.find(x => x.item?.uniqueName === rw.item?.uniqueName);
-    return clean({ n: rw.item?.name, u: rw.item?.uniqueName, r: rw.rarity, ch: round(rw.chance), chR: round(rad?.chance) });
+    return clean({ n: rw.item?.name, u: rw.item?.uniqueName, m: wfmSlug(rw.item?.uniqueName), r: rw.rarity, ch: round(rw.chance), chR: round(rad?.chance) });
   }).sort((a, b) => (b.ch || 0) - (a.ch || 0));
+  for (const l of locs.values()) addLoc(l.location, id, `${base} Relic`, l.chance, l.rarity);
   const e = clean({
-    id, n: `${base} Relic`, cat: 'relic', t: `${g.tier} Relic`, img: any.imageName,
+    id, n: `${base} Relic`, cat: 'relic', t: `${g.tier} Relic`, tier: g.tier, img: any.imageName,
     desc: 'Opened in Void Fissure missions. Refining with Void Traces raises the odds of the rarer rewards.',
-    vaulted: any.vaulted, tradable: true, market: any.marketInfo?.urlName,
+    vaulted: any.vaulted, tradable: true,
+    m: wfmSlug(...Object.values(g.ref).map(r => r.uniqueName)) || any.marketInfo?.urlName,
     rewards,
     drops: [...locs.values()].sort((a, b) => b.chance - a.chance).slice(0, DROP_CAP)
       .map(l => clean({ l: l.location, ch: round(l.chance), r: l.rarity })),
@@ -168,7 +209,9 @@ for (const { cat, x } of sources) {
     mr: x.masteryReq || undefined,
     prime: x.isPrime, vaulted: x.vaulted, tradable: x.tradable,
     added: x.releaseDate || x.introduced?.date,
+    vaultDate: x.vaulted ? x.vaultDate : undefined,
     wiki: x.wikiaUrl,
+    m: x.tradable || x.isPrime ? wfmSlug(x.uniqueName, ...(x._aliases || [])) : undefined,
   };
 
   if (cat === 'warframe' || (cat === 'archwing' && x.type === 'Archwing') || (cat === 'companion' && x.health && !x.damage)) {
@@ -205,7 +248,7 @@ for (const { cat, x } of sources) {
   }
 
   if (x.components?.length) {
-    e.build = clean({ credits: x.buildPrice, time: x.buildTime, qty: x.buildQuantity > 1 ? x.buildQuantity : undefined, plat: x.marketCost });
+    e.build = clean({ credits: x.buildPrice, time: x.buildTime, qty: x.buildQuantity > 1 ? x.buildQuantity : undefined, plat: x.marketCost, bp: x.bpCost });
     const merged = new Map();
     for (const c of x.components) {
       const m = merged.get(c.uniqueName);
@@ -220,6 +263,7 @@ for (const { cat, x } of sources) {
       if (comp && /Blueprint$/.test(c.uniqueName) && !/Blueprint$/.test(name)) name += ' Blueprint';
       return clean({
         u: c.uniqueName, n: name, qty: c.itemCount, img: comp?.imageName || ref?.imageName,
+        m: comp ? wfmSlug(c.uniqueName, c.uniqueName.replace(/Component$/, 'Blueprint')) : undefined,
         ducats: comp?.primeSellingPrice, tradable: comp?.tradable,
         drops: comp ? collapseDrops(comp.drops) : undefined,
       });
@@ -229,6 +273,7 @@ for (const { cat, x } of sources) {
   if (cat !== 'relic' && !e.parts && x.drops?.length) e.drops = collapseDrops(x.drops);
   if (x.drops?.length && e.parts) e.bpDrops = collapseDrops(x.drops);
 
+  for (const d of x.drops || []) addLoc(d.location, id, d.type && d.type !== x.name ? d.type : x.name, d.chance, d.rarity);
   items.push(clean(e));
   byUnique.set(x.uniqueName, e);
   for (const a of x._aliases || []) byUnique.set(a, e);
@@ -249,6 +294,12 @@ for (const e of items) for (const rw of e.rewards || []) {
   if (parent) rw.id = parent.id;
   delete rw.u;
 }
+// part drops (e.g. "Rhino Chassis Blueprint" from Venus/Fossa) feed the location index under the parent item
+for (const c of raw.Components) {
+  const parent = partParent.get(c.uniqueName);
+  if (!parent) continue;
+  for (const d of c.drops || []) addLoc(d.location, parent.id, d.type || `${parent.n} ${c.name}`, d.chance, d.rarity);
+}
 for (const e of items) {
   for (const p of e.parts || []) delete p.u;
   if (e.usedIn) { e.usedCount = e.usedIn.length; e.usedIn = [...new Set(e.usedIn)].slice(0, 80); }
@@ -258,9 +309,20 @@ for (const e of items) {
 const ORDER = ['warframe', 'primary', 'secondary', 'melee', 'archwing', 'companion', 'mod', 'arcane', 'relic', 'resource'];
 items.sort((a, b) => ORDER.indexOf(a.cat) - ORDER.indexOf(b.cat) || a.n.localeCompare(b.n));
 
-const out = { built: new Date().toISOString(), source: 'WFCD/warframe-items', count: items.length, items };
+// light list of locations for search: [slug, name, number of drops]
+const locList = [...locIndex].map(([k, v]) => [k, v.n, v.e.size]).sort((a, b) => a[1].localeCompare(b[1]));
+const out = { built: new Date().toISOString(), source: 'WFCD/warframe-items', count: items.length, wfm: wfmPrimeIds, locs: locList, items };
 await mkdir(dirname(OUT), { recursive: true });
 await writeFile(OUT, JSON.stringify(out));
+
+const locations = {};
+for (const [key, { n, e }] of [...locIndex].sort((a, b) => a[1].n.localeCompare(b[1].n))) {
+  locations[key] = { n, e: [...e.values()].sort((a, b) => (a[4] || '').localeCompare(b[4] || '') || b[2] - a[2]) };
+}
+const LOC_OUT = join(ROOT, 'public', 'data', 'locations.json');
+await writeFile(LOC_OUT, JSON.stringify(locations));
+
 const counts = {};
 for (const e of items) counts[e.cat] = (counts[e.cat] || 0) + 1;
 console.log(`Wrote ${items.length} items (${(JSON.stringify(out).length / 1e6).toFixed(2)} MB)`, counts);
+console.log(`Wrote ${Object.keys(locations).length} locations (${(JSON.stringify(locations).length / 1e6).toFixed(2)} MB), ${marketList.length} market items mapped`);

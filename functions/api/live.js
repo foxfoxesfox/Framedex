@@ -2,7 +2,7 @@
 // Fetches the PC world state from warframestat.us, keeps only what the site shows,
 // and caches it at the edge for 60 seconds so friends hitting the site share one upstream call.
 const UPSTREAM = 'https://api.warframestat.us/pc/?language=en';
-const KEEP = ['timestamp', 'voidTrader', 'sortie', 'archonHunt', 'steelPath', 'nightwave', 'fissures', 'invasions', 'cetusCycle', 'vallisCycle', 'cambionCycle', 'duviriCycle'];
+const KEEP = ['timestamp', 'voidTrader', 'sortie', 'archonHunt', 'steelPath', 'nightwave', 'fissures', 'invasions', 'cetusCycle', 'vallisCycle', 'cambionCycle', 'duviriCycle', 'arbitration'];
 
 export async function onRequest(context) {
   const edge = typeof caches !== 'undefined' ? caches.default : null;
