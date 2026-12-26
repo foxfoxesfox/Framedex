@@ -1,0 +1,12 @@
+{
+  "name": "framedex",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Quick-lookup catalogue for Warframe items, parts and relics",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-data.mjs",
+    "dev": "node scripts/dev.mjs"
+  },
+  "engines": { "node": ">=18" }
+}

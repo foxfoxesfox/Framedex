@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Framedex · every Warframe item, part and relic</title>
+  <meta name="description" content="Search every Warframe, weapon, mod, arcane and relic. See what each item is made of, where every part drops, and what's live in the game right now.">
+  <meta name="theme-color" content="#0b0f17">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.warframestat.us" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#/" aria-label="Framedex, back to start">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 9v14l-12 7L4 23V9z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M16 8 22 11.5v9L16 24l-6-3.5v-9z" fill="currentColor"/></svg>
+      <span>Framedex</span>
+    </a>
+    <form class="search" role="search" onsubmit="return false">
+      <label for="q" class="sr-only">Search items, parts and relics</label>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="q" type="search" placeholder="Search items, parts or relics" autocomplete="off" spellcheck="false">
+      <kbd aria-hidden="true">/</kbd>
+    </form>
+  </header>
+
+  <div class="ticker" id="ticker" aria-label="Live in Warframe"><span class="muted">Loading live game data…</span></div>
+
+  <main class="layout">
+    <section class="list-pane" aria-labelledby="list-title">
+      <div class="list-head">
+        <h1 id="list-title">All items</h1>
+        <span class="count" id="count"></span>
+      </div>
+      <div class="chips" id="cats" role="tablist" aria-label="Category"></div>
+      <div class="filters">
+        <label class="toggle"><input type="checkbox" id="f-prime"> Prime only</label>
+        <label class="toggle"><input type="checkbox" id="f-unvaulted"> Hide vaulted</label>
+        <label class="toggle"><input type="checkbox" id="f-tradable"> Tradable</label>
+        <label class="sort">Sort
+          <select id="f-sort">
+            <option value="name">Name</option>
+            <option value="new">Newest</option>
+            <option value="mr">Mastery rank</option>
+          </select>
+        </label>
+      </div>
+      <ul class="rows" id="rows" aria-live="polite"></ul>
+      <div id="sentinel" aria-hidden="true"></div>
+    </section>
+
+    <aside class="side-pane" id="side">
+      <div id="detail" class="detail" hidden></div>
+      <div id="live" class="live"><p class="muted pad">Loading live game data…</p></div>
+    </aside>
+  </main>
+
+  <footer class="foot">
+    <p>Item data from <a href="https://github.com/WFCD/warframe-items">WFCD warframe-items</a> · live data from <a href="https://docs.warframestat.us">warframestat.us</a> · <span id="built"></span></p>
+    <p>Fan-made and not affiliated with Digital Extremes. Warframe and its content are trademarks of Digital Extremes Ltd.</p>
+    <p><a href="https://foxesvx.dev">made by martin · foxesvx.dev</a></p>
+  </footer>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>
