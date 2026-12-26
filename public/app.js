@@ -69,7 +69,10 @@ const link = (id, text) => (id ? `<a href="#/i/${esc(id)}">${esc(text)}</a>` : e
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const slugify = s => s.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const locSlug = l => slugify(String(l).replace(/,\s*Rotation [A-Z]$/, ''));
-const fmtDate = d => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const aOrAn = w => (/^[AEIOU]/i.test(w) ? 'an' : 'a');
+// "A", "A and B", "A, B and C"
+const andList = xs => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+const fmtDate = d =>new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 const state = {
   items: [], byId: new Map(), byName: new Map(), wfm: {}, locs: [], locSet: new Set(),
@@ -90,11 +93,12 @@ async function loadItems() {
     state.byId.set(it.id, it);
     const key = norm(it.n);
     if (!state.byName.has(key)) state.byName.set(key, it);
-    // haystack: name + type + part names + relic reward names, for "where does X come from" searches
+    // search: the name, then each part / relic reward on its own (so words from two different parts never combine), then type and mod fit
     it._name = key;
-    it._hay = norm([it.n, it.t, it.mod?.compat, ...(it.parts || []).map(p => p.n), ...(it.rewards || []).map(r => r.n)].filter(Boolean).join(' '));
+    it._subs = [...(it.parts || []), ...(it.rewards || [])].map(p => [norm(p.n), p.n]);
+    it._extra = norm([it.t, it.mod?.compat].filter(Boolean).join(' '));
   }
-  $('#built').textContent = `data from ${fmtDate(data.built)}`;
+  $('#built').textContent = `updated ${fmtDate(data.built)}`;
 }
 const findByName = name => (name && state.byName.get(norm(name.replace(/ Blueprint$/i, '')))) || state.byName.get(norm(name || ''));
 
@@ -146,15 +150,54 @@ function liveSources() {
 }
 
 // ---------- list ----------
+// the part or relic reward that holds the search words the item's own name doesn't: [normalized, display name]
+function viaMatch(it, tokens) {
+  const rest = tokens.filter(t => !it._name.includes(t));
+  if (!rest.length) return null;
+  const hits = (it._subs || []).filter(([s]) => rest.every(t => s.includes(t)));
+  if (hits.length < 2) return hits[0] || null;
+  // prefer a real component (Neuroptics) over a crafting resource (Neurodes), then the closest name
+  const isRes = s => state.byName.get(s)?.cat === 'resource';
+  return hits.sort((a, b) => isRes(a[0]) - isRes(b[0]) || tokens.filter(t => b[0].includes(t)).length - tokens.filter(t => a[0].includes(t)).length || a[0].length - b[0].length)[0];
+}
+
+// relevance: the item itself, then the item that owns a matching part, then relics that drop it, then type matches
 function score(it, tokens, q) {
   if (!tokens.length) return 1;
-  for (const t of tokens) if (!(it._hay || it._name).includes(t)) return 0;
-  if (it._name === q) return 100;
-  if (q.startsWith(it._name + ' ')) return 90; // "rhino prime chassis" → Rhino Prime
-  if (it._name.startsWith(q)) return it.loc ? 70 : 80;
-  if (tokens.every(t => it._name.includes(t))) return it.loc ? 50 : 60;
-  return 20; // matched through a part / reward / type
+  if (tokens.every(t => it._name.includes(t))) {
+    if (it._name === q) return 100;
+    if (it._name.startsWith(q)) return it.loc ? 70 : 80;
+    return it.loc ? 50 : 60;
+  }
+  const via = viaMatch(it, tokens);
+  if (via) {
+    if (it.parts?.some(p => norm(p.n) === via[0])) {
+      if (q.startsWith(it._name + ' ')) return 90; // "rhino prime chassis" → Rhino Prime
+      return 40 + Math.round(10 * tokens.filter(t => it._name.includes(t)).length / tokens.length);
+    }
+    return 25; // a relic with it as a reward
+  }
+  if (it._extra && tokens.every(t => it._name.includes(t) || it._extra.includes(t))) return 15; // "rifle", or what a mod fits
+  return 0;
 }
+
+// bounded edit distance: is a within `max` edits of b? (for "brton prme" → Braton Prime)
+function near(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (cur[j] < best) best = cur[j];
+    }
+    if (best > max) return false;
+    prev = cur;
+  }
+  return prev[b.length] <= max;
+}
+const fuzzyHit = (t, words) => words.some(w => w.includes(t) || (t.length >= 4 && near(t, w, t.length >= 7 ? 2 : 1)));
 
 function applyFilters() {
   const q = norm(state.q);
@@ -170,6 +213,15 @@ function applyFilters() {
     if (s) out.push([s, it]);
   }
   if (q.length >= 3 && !narrowed) for (const l of state.locs) { const s = score(l, tokens, q); if (s >= 50) out.push([s, l]); }
+  // nothing found: retry by name with small typos allowed, shortest names first
+  let fuzzy = false;
+  if (!out.length && q.length >= 4 && !narrowed) {
+    for (const it of [...state.items, ...state.locs]) {
+      const words = it._name.split(' ');
+      if (tokens.every(t => fuzzyHit(t, words))) out.push([30 - words.length - (it.loc ? 5 : 0), it]);
+    }
+    fuzzy = out.length > 0;
+  }
   const by = {
     // with no search in "All", group by category (Warframes first) instead of a pure A–Z list
     name: !tokens.length && state.cat === 'all'
@@ -184,7 +236,8 @@ function applyFilters() {
   state.active = tokens.length && state.results.length ? 0 : -1;
   $('#rows').innerHTML = '';
   $('#count').textContent = `${fmt(state.results.length)} ${state.results.length === 1 ? 'result' : 'results'}`;
-  $('#list-title').textContent = state.q ? `Results for “${state.q}”` : state.cat === 'all' ? 'All items' : CAT_LABEL[state.cat];
+  $('#list-title').textContent = state.q ? `${fuzzy ? 'Close matches for' : 'Results for'} “${state.q}”` : state.cat === 'all' ? 'All items' : CAT_LABEL[state.cat];
+  $('#q-clear').hidden = !state.q;
   if (!state.results.length) {
     $('#rows').innerHTML = `<li class="empty"><b>Nothing matches${state.q ? ` “${esc(state.q)}”` : ''}</b>
       ${narrowed ? 'Filters are narrowing the list. Clear them to search everything.' : 'Check the spelling, or search a part name like “chassis”, a relic like “lith g1”, or a mission like “fossa”.'}
@@ -206,23 +259,26 @@ function rowMeta(it) {
   if (it.mod?.compat && it.cat === 'mod') bits.push(esc(it.mod.compat));
   if (it.mod?.rarity) bits.push(`<span class="r-${esc(it.mod.rarity)}">${esc(it.mod.rarity)}</span>`);
   const q = norm(state.q);
-  if (q && !q.split(' ').every(t => it._name.includes(t))) {
-    const via = [...(it.parts || []), ...(it.rewards || [])].find(p => q.split(' ').every(t => norm(p.n).includes(t)));
-    if (via) bits.push(`has <mark>${esc(via.n)}</mark>`);
-  }
+  const via = q && viaMatch(it, q.split(' '));
+  if (via) bits.push(`has <mark>${esc(via[1])}</mark>`);
   return bits.join(' · ');
 }
 
 // when a search matched one of an item's parts, its link jumps to that part
 function matchedPart(it) {
   const q = norm(state.q);
-  if (!q || !it.parts || q.split(' ').every(t => it._name.includes(t))) return null;
-  const p = it.parts.find(p => q.split(' ').every(t => norm(p.n).includes(t)));
-  return p ? slugify(p.n) : null;
+  const via = q && it.parts && viaMatch(it, q.split(' '));
+  return via && it.parts.some(p => norm(p.n) === via[0]) ? slugify(via[1]) : null;
 }
 const itemHref = it => (it.loc ? `#/loc/${it.id}` : `#/i/${it.id}${matchedPart(it) ? `?part=${matchedPart(it)}` : ''}`);
 
+// Founders items: given to 2012–2013 Founders only, never tradable, never coming back
+const FOUNDERS = new Set(['Excalibur Prime', 'Lato Prime', 'Skana Prime']);
+const isPrimed = it => (it.cat === 'mod' || it.cat === 'arcane') && /^Primed /.test(it.n);
+
 function statusBadge(it) {
+  if (FOUNDERS.has(it.n)) return '<span class="badge vaulted">Founders</span>';
+  if (isPrimed(it)) return '';
   if (it.vaulted) return '<span class="badge vaulted">Vaulted</span>';
   if (it.cat === 'relic' || it.prime) return '<span class="badge avail">Available</span>';
   return '';
@@ -270,7 +326,7 @@ function dropsHTML(drops, cap = 4) {
       if (d.vaulted) tag = '<span class="badge vaulted">Vaulted</span>';
       else {
         const t = tiers.get(relicTier(d.l));
-        tag = t && (t.normal.length || t.hard.length) ? `<a class="badge live" href="#/farm" title="A ${esc(relicTier(d.l))} fissure is open now">${icon('bolt')}Fissure open</a>` : '<span class="badge avail">Available</span>';
+        tag = t && (t.normal.length || t.hard.length) ? `<a class="badge live" href="#/farm" title="${aOrAn(relicTier(d.l)) === 'an' ? 'An' : 'A'} ${esc(relicTier(d.l))} fissure is open now">${icon('bolt')}Fissure open</a>` : '<span class="badge avail">Available</span>';
       }
     }
     return `<li><span class="loc${d.vaulted ? ' vaulted' : ''}">${d.id ? link(d.id, d.l) : locLink(d.l)}${tag}</span><span class="ch">${chance(d)}</span></li>`;
@@ -292,13 +348,20 @@ function howToGet(it) {
   const lines = [];
   const parts = (it.parts || []).filter(p => p.drops?.length || p.ducats || isOwnBlueprint(it, p));
   const tiers = openFissures();
-  if (it.parts?.length && it.prime) {
+  if (FOUNDERS.has(it.n)) {
+    lines.push(`${esc(it.n)} was a reward for Founders, who backed Warframe in 2012 and 2013. It can’t be traded, and there’s no way to get it now.`);
+  } else if (isPrimed(it)) {
+    lines.push('Baro Ki’Teer sells Primed mods on some of his visits. Or trade for it.');
+  } else if (it.parts?.length && it.prime) {
     if (it.vaulted) {
       lines.push(`${esc(it.n)} is vaulted, so its relics no longer drop in missions. Trading is the quickest way to get it${it.m ? '<span data-set-clause>…</span>' : ''}.`);
     } else {
       const relicParts = parts.filter(p => p.drops?.some(d => d.id && !d.vaulted));
       const openNow = relicParts.filter(p => p.drops.some(d => d.id && !d.vaulted && (tiers.get(relicTier(d.l))?.normal.length || tiers.get(relicTier(d.l))?.hard.length)));
-      lines.push(`Open the relics below in Void Fissures, then build it in the Foundry.${ws ? ` Right now ${openNow.length} of ${relicParts.length} parts ${openNow.length === 1 ? 'has' : 'have'} a matching fissure open.` : ''}`);
+      const nowLine = !ws || !relicParts.length ? ''
+        : openNow.length ? ` Right now ${openNow.length} of ${relicParts.length} parts ${openNow.length === 1 ? 'has' : 'have'} a matching fissure open.`
+        : ` None of the ${relicParts.length} parts has a matching fissure open right now.`;
+      lines.push(`Open the relics below in Void Fissures, then build it in the Foundry.${nowLine}`);
     }
   } else if (it.parts?.length) {
     const bp = it.parts.find(p => isOwnBlueprint(it, p));
@@ -307,7 +370,10 @@ function howToGet(it) {
     else if (it.build?.bp) lines.push(`Buy the blueprint in the Market for ${fmt(it.build.bp)} credits.`);
     else lines.push('The blueprint isn’t a mission drop or sold for credits. Check the wiki for its source.');
     const where = [...new Set(it.parts.filter(p => !isOwnBlueprint(it, p) && p.drops?.length).map(p => p.drops[0].l))];
-    if (where.length) lines.push(`The parts drop from ${where.slice(0, 3).map(locLink).join(where.length === 2 ? ' and ' : ', ')}${where.length > 3 ? ` and ${where.length - 3} more places` : ''}.`);
+    if (where.length) {
+      const shown = where.slice(0, 3).map(locLink), extra = where.length - 3;
+      lines.push(`The parts drop from ${extra > 0 ? `${shown.join(', ')} and ${extra} more ${extra === 1 ? 'place' : 'places'}` : andList(shown)}.`);
+    }
     if (it.build?.plat) lines.push(`Or buy it ready-built in the Market for ${fmt(it.build.plat)} platinum.`);
   } else if (it.drops?.length && it.cat !== 'relic') {
     const best = it.drops[0];
@@ -317,7 +383,7 @@ function howToGet(it) {
     if (it.vaulted) lines.push('This relic is vaulted, so it no longer drops. Trade for it, or wait for Prime Resurgence to bring it back.');
     else if (it.drops?.length) lines.push(`Best odds: ${locLink(it.drops[0].l)} at ${it.drops[0].ch}%. Open it in ${/^[AEIOU]/.test(it.tier) ? 'an' : 'a'} ${esc(it.tier)} fissure.`);
   } else if (it.cat !== 'resource') {
-    lines.push('Not a mission drop. The wiki has the source.');
+    lines.push('Not a mission drop. Check the wiki for its source.');
     if (it.tradable) lines.push('Or trade for it.');
   }
   return lines;
@@ -343,10 +409,13 @@ function renderDetail(it) {
   ].join('');
 
   const s = [];
-  s.push(`<div class="sticky-title" aria-hidden="true">${esc(it.n)}</div><div class="card marquee" style="--hue:${it.cat === 'relic' ? hueOf(it) : 'var(--violet)'}"><a class="detail-close" href="#/"><span class="d">${icon('close')} Close</span><span class="m">${icon('back')} All items</span></a>
+  // set or parts: answered right under the name once every part has a live price (filled by fillPrices)
+  const verdict = it.prime && !FOUNDERS.has(it.n) && it.m && it.parts?.some(p => p.m);
+  s.push(`<a class="sticky-title" href="#/" aria-label="Back to all items">${icon('back')}<span>${esc(it.n)}</span></a><div class="card marquee" style="--hue:${hueOf(it)}"><a class="detail-close" href="#/"><span class="d">${icon('close')} Close</span><span class="m">${icon('back')} All items</span></a>
     <div class="hero">${img(it.img, 'thumb lg')}<div><h2>${esc(it.n)}</h2>
     <div class="sub">${esc(CAT_LABEL[it.cat] || '')}</div>
     <div class="tags">${tags.join('')}</div></div></div>
+    ${verdict ? '<p class="verdict-strip" id="verdict" aria-live="polite">Checking live prices…</p>' : ''}
     <div class="actions">
       ${wishButton(it)}
       ${it.wiki ? `<a class="btn" href="${esc(it.wiki)}" target="_blank" rel="noopener">Wiki ${icon('external')}</a>` : ''}
@@ -368,7 +437,7 @@ function renderDetail(it) {
   if (it.parts?.length) {
     s.push(`<div class="card"><h2>How to get it</h2>
       ${route.length ? `<div class="route">${route.map(l => `<p>${l}</p>`).join('')}</div>` : ''}
-      <div class="label">Parts${it.build?.credits ? ` <span class="muted">· ${fmt(it.build.credits)} credits and ${fmtTime(it.build.time)} to build</span>` : ''} <span class="muted">· odds are Intact${ARROW}Radiant</span></div>
+      <div class="label">Parts${it.build?.credits ? ` <span class="muted">· ${fmt(it.build.credits)} credits${it.build.time ? ` and ${fmtTime(it.build.time)}` : ''} to build</span>` : ''} <span class="muted">· odds are Intact${ARROW}Radiant</span></div>
       ${it.parts.map(p => {
         const own = isOwnBlueprint(it, p) && !p.drops?.length;
         const src = own ? (it.bpDrops?.length ? partDrops(it.bpDrops) : it.build?.bp ? `<p class="part-src">Market · ${fmt(it.build.bp)} credits</p>` : '') : p.drops?.length ? partDrops(p.drops) : '';
@@ -393,7 +462,7 @@ function renderDetail(it) {
       ${hiscore(it.rewards.map(r => ({
         tag: RAR[rarityOf(r)][0], hue: RAR[rarityOf(r)][1],
         name: link(r.id, r.n), sub: `${r.ch}%${r.chR != null ? `${ARROW}${r.chR}%` : ''} · ${rarityOf(r)}`,
-        score: r.m ? `<span data-p48="${esc(r.m)}">…</span>` : '–',
+        score: r.m ? `<span data-p48="${esc(r.m)}">…</span>` : '<span class="none">no price</span>',
       })), 'norank')}
       <div class="relic-value" id="relic-value"></div></div>`);
     s.push(`<div class="card"><h2>How to get it</h2>${route.length ? `<div class="route">${route.map(l => `<p>${l}</p>`).join('')}</div>` : ''}
@@ -403,7 +472,7 @@ function renderDetail(it) {
 
   if (it.mod) {
     const m = it.mod;
-    s.push(`<div class="card"><h2>At max rank <small>${m.rank != null ? `rank ${m.rank}` : ''}</small></h2>
+    s.push(`<div class="card"><h2>${m.rank != null ? `At rank ${m.rank}, the max` : 'At max rank'}</h2>
       ${m.max?.length ? `<ul class="modlines">${m.max.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
       <div class="label">Details</div><dl class="stats">
       ${m.rarity ? stat('Rarity', `<span class="r-${esc(m.rarity)}">${esc(m.rarity)}</span>`) : ''}
@@ -416,7 +485,9 @@ function renderDetail(it) {
   }
 
   if ((it.stats && Object.keys(it.stats).length) || it.dispo) {
-    s.push(`<div class="card"><h2>Stats</h2><dl class="stats">${Object.entries(it.stats || {}).map(([k, v]) => stat(k, esc(fmt(v)))).join('')}
+    // sprint speed is a multiplier (1 = normal speed)
+    const statVal = (k, v) => (k === 'Sprint speed' && typeof v === 'number' ? `${v.toFixed(2)}×` : fmt(v));
+    s.push(`<div class="card"><h2>Stats</h2><dl class="stats">${Object.entries(it.stats || {}).map(([k, v]) => stat(k, esc(statVal(k, v)))).join('')}
       ${it.aura ? stat('Aura', esc(POL[it.aura] || it.aura)) : ''}
       ${it.pol?.length ? stat('Polarities', esc(it.pol.map(p => POL[p] || p).join(', '))) : ''}
       ${it.exilus ? stat('Exilus', esc(POL[it.exilus] || it.exilus)) : ''}
@@ -425,9 +496,13 @@ function renderDetail(it) {
   }
 
   if (it.abilities?.length) {
+    // the item data leaves passive numbers as |PLACEHOLDERS|; show them as "?" and say so
+    const gaps = /\|[A-Z_]+\|/.test(it.passive || '');
+    const passive = gaps ? esc(it.passive).replace(/\|[A-Z_]+\|/g, '<span class="gap">?</span>') : esc(it.passive || '');
     s.push(`<div class="card"><h2>Abilities</h2><ol class="abil">
-      ${it.passive ? `<li><span class="n"></span><b>Passive</b><p>${esc(it.passive.replace(/\|[A-Z_]+\|/g, 'X'))}</p></li>` : ''}
-      ${it.abilities.map((a, i) => `<li><span class="n">${i + 1}</span><b>${esc(a.n)}</b><p>${esc(a.d)}</p></li>`).join('')}</ol></div>`);
+      ${it.passive ? `<li><span class="n"></span><b>Passive</b><p>${passive}</p></li>` : ''}
+      ${it.abilities.map((a, i) => `<li><span class="n">${i + 1}</span><b>${esc(a.n)}</b><p>${esc(a.d)}</p></li>`).join('')}</ol>
+      ${gaps ? `<p class="note">? is a number the item data leaves out.${it.wiki ? ` <a href="${esc(it.wiki)}" target="_blank" rel="noopener">The wiki has it</a>.` : ''}</p>` : ''}</div>`);
   }
 
   if (it.cat === 'resource' && !it.drops?.length) {
@@ -455,7 +530,7 @@ async function fillPrices(it, view) {
 
   root.querySelectorAll('[data-p48]').forEach(el => {
     const p = p48.get(el.dataset.p48);
-    if (!p) { el.textContent = el.closest('td, .hs-score') ? '–' : ''; return; }
+    if (!p) { el.innerHTML = el.closest('.hs-score') ? '<span class="none">no price</span>' : ''; return; }
     if (el.classList.contains('pp')) {
       const ratio = el.dataset.ducats / p.p;
       el.innerHTML = `<span title="Estimate from warframe.market daily price data">≈${plat(p.p)}</span>${ratio >= 10 ? ' <span class="badge" title="At least 10 ducats per platinum: worth more sold to Baro">Better as ducats</span>' : ''}`;
@@ -463,13 +538,16 @@ async function fillPrices(it, view) {
     else el.textContent = plat(p.p);
   });
 
+  const online = o => o.s === 'ingame' || o.s === 'online';
+  const tradeParts = (it.parts || []).filter(p => p.m);
+  const median = it.m && p48.get(it.m);
+  let setSell = null, stale = false;
+
   const body = root.querySelector('#price-card .price-body');
   if (body) {
     const rows = [];
-    const online = o => o.s === 'ingame' || o.s === 'online';
     const ranked = ['mod', 'arcane'].includes(it.cat) && it.mod?.rank;
     const groups = ranked ? [['Unranked', o => !o.r], [`Rank ${it.mod.rank}`, o => o.r === it.mod.rank]] : [['', () => true]];
-    let setSell = null;
     if (orders && !orders.missing) {
       for (const [label, f] of groups) {
         const sell = orders.sell.filter(o => online(o) && f(o)).map(o => o.p);
@@ -480,58 +558,57 @@ async function fillPrices(it, view) {
           <div><dt>Cheapest seller online</dt><dd>${sell.length ? unitize(plat(Math.min(...sell))) : '<span class="none">None online</span>'}</dd></div>
           <div><dt>Best buy offer</dt><dd>${buy.length ? unitize(plat(Math.max(...buy))) : '<span class="none">No offers</span>'}</dd></div></div>`);
         if (sell.length && buy.length && Math.max(...buy) > Math.min(...sell)) {
-          rows.push('<p class="note" style="margin-top:4px">The best buy offer is above the cheapest sell, so one of those listings is probably stale. Check warframe.market before you trade.</p>');
+          if (!label) stale = true;
+          rows.push('<p class="note" style="margin-top:4px">The best buy offer is above the cheapest sell offer, so one of those listings is probably stale. Check warframe.market before you trade.</p>');
         }
       }
     }
-    const median = it.m && p48.get(it.m);
-    // set vs. parts: first from daily averages (instant), then replaced by live prices for every part
-    const tradeParts = (it.parts || []).filter(p => p.m);
-    const dailyVerdict = () => {
-      const priced = tradeParts.map(p => ({ p, price: p48.get(p.m)?.p }));
-      if (!priced.length || priced.some(x => x.price == null)) return '';
-      const sum = priced.reduce((t, x) => t + x.price * (x.p.qty || 1), 0), set = median?.p;
-      if (set == null) return `On daily averages the parts add up to ≈${plat(sum)}.`;
-      const diff = Math.round(Math.abs(set - sum));
-      return `On daily averages the parts add up to ≈${plat(sum)} and the set to ≈${plat(set)}, so ${diff < 3 ? 'neither tends to be cheaper' : set < sum ? 'the set tends to be the better buy' : 'parts bought separately tend to be cheaper'}. Live part prices are loading…`;
-    };
-    if (it.prime && tradeParts.length) rows.push(`<p class="verdict" id="verdict">${dailyVerdict()}</p>`);
+    // spelled out on the page, because tooltips never show on a phone
+    if (it.prime && tradeParts.length) rows.push('<p class="note">Part prices in the list above are the cheapest seller online now; ≈ marks a daily average. “Better as ducats” means a part is worth 10 or more ducats per platinum, so Baro Ki’Teer pays more.</p>');
     // the vaulted route sentence: the clause depends on what price data exists
     const clauseEl = root.querySelector('[data-set-clause]');
     if (clauseEl) clauseEl.innerHTML = setSell != null ? `: sellers online start at <b>${plat(setSell)}</b> for the set`
-      : median ? `: the set has averaged about <b>${plat(median.p)}</b> a day` : ': check warframe.market for the set price';
+      : median ? `: the set’s daily average price is about <b>${plat(median.p)}</b>` : ': check warframe.market for the set price';
     body.innerHTML = rows.length ? rows.join('') : `<p class="muted" style="margin:0">No current orders found. <a href="${marketURL(it.m || '')}" target="_blank" rel="noopener">Check warframe.market</a>.</p>`;
+  }
 
-    // live cheapest seller for each part, fetched one at a time to stay gentle on warframe.market
-    if (it.prime && tradeParts.length) {
-      const live = new Map();
-      for (const p of tradeParts) {
-        const o = await loadOrders(p.m);
-        if (view !== state.view) return;
-        const sells = (o?.sell || []).filter(online).map(x => x.p);
-        if (sells.length) {
-          live.set(p.m, Math.min(...sells));
-          const chip = root.querySelector(`.pp[data-p48="${CSS.escape(p.m)}"]`);
-          if (chip) {
-            const ratio = chip.dataset.ducats / live.get(p.m);
-            chip.innerHTML = `<span title="Cheapest seller online now">${plat(live.get(p.m))}</span>${ratio >= 10 ? ' <span class="badge" title="At least 10 ducats per platinum: worth more sold to Baro">Better as ducats</span>' : ''}`;
-          }
+  // the verdict under the name: waits until every part has a live price, then answers once
+  const v = root.querySelector('#verdict');
+  if (v && tradeParts.length) {
+    const n = tradeParts.length;
+    const trades = k => `${k} ${k === 1 ? 'trade' : 'trades'}`;
+    const live = new Map();
+    v.textContent = `Checking live prices (0 of ${n} parts)…`;
+    // one part at a time, to stay gentle on warframe.market
+    for (const [k, p] of tradeParts.entries()) {
+      const o = await loadOrders(p.m);
+      if (view !== state.view) return;
+      const sells = (o?.sell || []).filter(online).map(x => x.p);
+      if (sells.length) {
+        live.set(p.m, Math.min(...sells));
+        const chip = root.querySelector(`.pp[data-p48="${CSS.escape(p.m)}"]`);
+        if (chip) {
+          const ratio = chip.dataset.ducats / live.get(p.m);
+          chip.innerHTML = `<span>${plat(live.get(p.m))}</span>${ratio >= 10 ? ' <span class="badge">Better as ducats</span>' : ''}`;
         }
-        await new Promise(r => setTimeout(r, 350));
       }
-      const v = root.querySelector('#verdict');
-      if (!v) return;
-      if (setSell != null && tradeParts.every(p => live.has(p.m))) {
-        const sumLive = tradeParts.reduce((t, p) => t + live.get(p.m) * (p.qty || 1), 0);
-        const diff = Math.round(setSell - sumLive);
-        v.innerHTML = Math.abs(diff) < 3
-          ? `<b>About the same:</b> the set is ${plat(setSell)} live and the parts ${plat(sumLive)} together.`
-          : diff < 0 ? `<b>Buy the set:</b> ${plat(setSell)} live, against ${plat(sumLive)} for the parts bought separately.`
-          : `<b>Buy the parts:</b> ${plat(sumLive)} live for all of them, against ${plat(setSell)} for the set.`;
-      } else {
-        v.textContent = dailyVerdict().replace(' Live part prices are loading…', ' Not every part has a seller online, so this uses daily averages.');
-      }
+      v.textContent = `Checking live prices (${k + 1} of ${n} parts)…`;
+      if (k < n - 1) await new Promise(r => setTimeout(r, 350));
     }
+    if (setSell != null && live.size === n) {
+      const sum = tradeParts.reduce((t, p) => t + live.get(p.m) * (p.qty || 1), 0);
+      const diff = Math.round(setSell - sum);
+      const buy = stale ? 'Probably buy' : 'Buy';
+      v.innerHTML = (Math.abs(diff) < 3
+        ? `<b>About the same:</b> the set is ${plat(setSell)} in one trade, and the parts come to ${plat(sum)} over ${trades(n)}.`
+        : diff < 0 ? `<b>${buy} the set:</b> ${plat(setSell)} in one trade, against ${plat(sum)} for the parts over ${trades(n)}.`
+        : `<b>${buy} the parts:</b> ${plat(sum)} over ${trades(n)}, against ${plat(setSell)} for the set in one trade.`)
+        + (stale ? ' One set listing looks stale, so check warframe.market first.' : '');
+    } else if (median && tradeParts.every(p => p48.has(p.m))) {
+      const sum = tradeParts.reduce((t, p) => t + p48.get(p.m).p * (p.qty || 1), 0);
+      const diff = Math.round(median.p - sum);
+      v.innerHTML = `<b>${Math.abs(diff) < 3 ? 'About the same' : diff < 0 ? 'Leaning set' : 'Leaning parts'}:</b> ${setSell == null ? 'nobody is selling the set online' : 'a part has no seller online'}, so this uses daily averages: the set ≈${plat(median.p)}, the parts ≈${plat(sum)} over ${trades(n)}.`;
+    } else v.remove();
   }
 
   // relic: expected value per opening at Intact and Radiant
@@ -639,7 +716,9 @@ async function renderFarm(view) {
   const havePrices = p48.size > 0;
 
   const html = [`<div class="card marquee" style="--hue:var(--violet)">${closeLink}<h2 class="page-title">Farm now</h2>
-    <p class="sub" style="margin:6px 0 0;max-width:62ch">Best relics to crack in each fissure tier that’s up now. Scores are average platinum per Intact opening (≈ is warframe.market’s daily average).</p></div>`];
+    <p class="sub" style="margin:6px 0 0;max-width:62ch">The best relics to open in each fissure tier that’s up now. ${havePrices
+      ? 'Scores are the average platinum per Intact opening, from warframe.market’s daily prices.'
+      : 'Trade prices didn’t load, so scores are the average ducats per Intact opening.'}</p></div>`];
 
   if (!ws) html.push('<div class="card"><p style="margin:0">Live game data isn’t loading, so there are no fissures to show.</p></div>');
 
@@ -659,9 +738,9 @@ async function renderFarm(view) {
   // the answer first: the three best relics you can open right now, and where
   const lead = tierRows.filter(x => x.runIn).flatMap(x => x.best.slice(0, 3).map(b => ({ ...b, x }))).sort((a, b) => b.v - a.v).slice(0, 3);
   if (lead.length) {
-    html.push(`<div class="card"><h2>Best run now <small>top relics with a fissure open</small></h2>${hiscore(lead.map(({ r, v, x }) => ({
+    html.push(`<div class="card"><h2>Best relics to run now <small>with a fissure open</small></h2>${hiscore(lead.map(({ r, v, x }) => ({
       tag: x.tier, tier: x.tier, name: `<a href="#/i/${esc(r.id)}">${esc(r.n)}</a>`,
-      sub: `${fisMission(x.runIn)} · ${fisWhere(x.runIn)}${x.runIn.isHard ? ' · Steel Path' : ''} · ${cd(x.runIn.expiry)} left`, score: score(v),
+      sub: [fisMission(x.runIn), fisWhere(x.runIn), x.runIn.isHard ? 'Steel Path' : '', `${cd(x.runIn.expiry)} left`].filter(Boolean).join(' · '), score: score(v),
     })), 'ranked')}</div>`);
   }
 
@@ -670,7 +749,10 @@ async function renderFarm(view) {
   const vaultedWish = [...wish].map(id => state.byId.get(id)).filter(it => it?.vaulted);
   html.push(`<div class="card"><h2>For your wishlist <small>parts you can farm now</small></h2>
     ${wishRows.length ? hiscore(wishRows) : wish.size
-      ? `<p class="muted" style="margin:0">Nothing on your wishlist drops from an open fissure at the moment.${vaultedWish.length ? ` ${vaultedWish.slice(0, 3).map(it => `<a href="#/i/${esc(it.id)}">${esc(it.n)}</a>`).join(', ')} ${vaultedWish.length === 1 ? 'is' : 'are'} vaulted, so you’ll need to trade for ${vaultedWish.length === 1 ? 'it' : 'them'}.` : ''}</p>`
+      ? `<p class="muted" style="margin:0">Nothing on your wishlist drops from an open fissure at the moment.${vaultedWish.length ? ` ${(() => {
+        const names = vaultedWish.slice(0, 3).map(it => `<a href="#/i/${esc(it.id)}">${esc(it.n)}</a>`), extra = vaultedWish.length - 3;
+        return extra > 0 ? `${names.join(', ')} and ${extra} more` : andList(names);
+      })()} ${vaultedWish.length === 1 ? 'is' : 'are'} vaulted, so you’ll need to trade for ${vaultedWish.length === 1 ? 'it' : 'them'}.` : ''}</p>`
       : '<p class="muted" style="margin:0">Add items to your wishlist and the parts you can farm show up here.</p>'}</div>`);
 
   // each tier: top three relics and the next three fissures, the rest behind "show more"
@@ -692,7 +774,6 @@ async function renderFarm(view) {
     return `<li>${esc(i.desc)} <span class="node">${esc(i.node)}</span><div class="sub">${[a, d].filter(Boolean).join(' <span class="muted">or</span> ') || '<span class="muted">Credits only</span>'}</div></li>`;
   }).join('')}</ul></div>`);
 
-  if (!havePrices) html.push('<div class="card"><p class="note" style="margin:0">Trade prices didn’t load, so relics are ranked by average ducat value instead.</p></div>');
   showDetail(html.join(''), 'Farm now · Framedex');
 }
 
@@ -706,7 +787,7 @@ function uniqueInvasions(list) {
 function fisRow(f) {
   const kind = f.isHard ? 'Steel Path' : f.isStorm ? 'Void Storm' : '';
   const soon = new Date(f.expiry) - Date.now() < 10 * 60 * 1000;
-  return { tag: f.tier, tier: f.tier, name: fisMission(f), sub: `${fisWhere(f)}${kind ? ` · ${kind}` : ''}`, score: cd(f.expiry), cls: soon ? 'soon' : '' };
+  return { tag: f.tier, tier: f.tier, name: fisMission(f), sub: [fisWhere(f), kind].filter(Boolean).join(' · '), score: cd(f.expiry), cls: soon ? 'soon' : '' };
 }
 
 // wishlist parts whose relics have a fissure of their tier open right now
@@ -759,7 +840,11 @@ async function renderClan(view) {
   const sharedIds = shared ? decodeURIComponent(shared).split(',').filter(id => state.byId.has(id)) : [];
   const listHTML = (ids, removable) => ids.length ? `<ul class="wish-list">${ids.map(id => {
     const it = state.byId.get(id);
-    const why = it.vaulted ? 'Vaulted · trade for it' : it.prime ? 'Unvaulted · relics drop' : it.cat === 'mod' || it.cat === 'arcane' ? 'Drops or trade' : 'See how to get it';
+    const why = FOUNDERS.has(it.n) ? 'Founders only · can’t be traded'
+      : isPrimed(it) ? 'Baro Ki’Teer or trade'
+      : it.vaulted ? 'Vaulted · trade for it'
+      : it.prime ? 'Unvaulted · relics drop'
+      : it.cat === 'mod' || it.cat === 'arcane' ? 'Drops or trade' : 'See how to get it';
     return `<li>${img(it.img, 'thumb sm')}<span><a href="#/i/${esc(id)}">${esc(it.n)}</a><span class="why">${why}</span></span>
       ${removable ? `<button class="icon-btn" type="button" data-unwish="${esc(id)}" aria-label="Remove ${esc(it.n)} from wishlist">${icon('close')}</button>` : '<span></span>'}</li>`;
   }).join('')}</ul>` : '';
@@ -779,14 +864,14 @@ async function renderClan(view) {
   }
   const mine = [...wish].filter(id => state.byId.has(id));
   html.push(`<div class="card"><h2>Your wishlist <small>${mine.length} ${mine.length === 1 ? 'item' : 'items'} · saved on this device</small></h2>
-    ${mine.length ? listHTML(mine, true) : '<p class="muted" style="margin:0">Nothing here yet. Open any item and press “Add to wishlist”. Farm now will then point out the fissures that drop your parts.</p>'}
+    ${mine.length ? listHTML(mine, true) : '<p class="muted" style="margin:0">Nothing here yet. Open any item and press “Add to wishlist”. Farm now will then list the open fissures for your parts’ relics.</p>'}
     ${mine.length ? `<div class="actions"><button class="btn primary" type="button" id="wish-share">${icon('share')} <span>Copy link for the clan</span></button><a class="btn" href="#/farm">${icon('bolt')} Farm my wishlist</a></div>` : ''}</div>`);
   showDetail(html.join(''), `${clan.name || 'Planarcadia'} clan · Framedex`);
 
   $('#wish-share')?.addEventListener('click', e => {
     const b = e.currentTarget;
     const url = `${location.origin}${location.pathname}#/clan?w=${encodeURIComponent([...wish].join(','))}`;
-    navigator.clipboard?.writeText(url).then(() => { b.classList.add('done'); b.innerHTML = `${icon('check')} <span>Link copied, paste it in clan chat</span>`; });
+    navigator.clipboard?.writeText(url).then(() => { b.classList.add('done'); b.innerHTML = `${icon('check')} <span>Link copied. Paste it in clan chat</span>`; });
   });
   $('#wish-import')?.addEventListener('click', () => { sharedIds.forEach(id => wish.add(id)); saveWish(); renderClan(state.view); });
 }
@@ -831,8 +916,19 @@ function route() {
     $('#detail').hidden = true;
     $('#live').hidden = false;
     document.title = 'Framedex by Planarcadia · Warframe item and relic lookup';
+    // the search lives in the link (#/?q=…), so back, reload and shared links keep it
+    const qm = h.match(/^#\/\?q=([^&]*)/);
+    const q = qm ? decodeURIComponent(qm[1]).replace(/\+/g, ' ') : null;
+    if (q != null && q !== state.q) { $('#q').value = q; state.q = q; if (state.items.length) applyFilters(); }
+    else if (h === '#/' || !h) syncSearchURL();
   }
-  if (page && matchMedia('(max-width: 960px)').matches) window.scrollTo(0, 0);
+  if (page && matchMedia('(max-width: 960px)').matches && !part) window.scrollTo(0, 0);
+}
+// keep the home link in step with the search box (no history entry per keystroke)
+function syncSearchURL() {
+  if (state.current) return;
+  const want = state.q ? `#/?q=${encodeURIComponent(state.q)}` : '#/';
+  if (location.hash !== want && !(want === '#/' && !location.hash)) history.replaceState(null, '', want);
 }
 
 // ---------- live world state ----------
@@ -865,7 +961,12 @@ function left(exp) {
   // seconds only matter in the last ten minutes; dropping them elsewhere keeps board rows short
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m >= 10 ? `${m}m` : `${m}m ${s % 60}s`;
 }
-const cdText = (exp, prefix) => { const t = left(exp); return t === 'ended' ? 'updating…' : prefix + t; };
+// just ended: "updating…" while the next state loads; if the game data still hasn't moved on after 3 minutes, say so
+const cdText = (exp, prefix) => {
+  const t = left(exp);
+  if (t !== 'ended') return prefix + t;
+  return Date.now() - new Date(exp) < 180000 ? 'updating…' : 'waiting for game data';
+};
 // pixel digits stay in Silkscreen; unit letters and symbols (m, s, p, ≈) drop to small Rubik
 const unitize = s => esc(s).replace(/([A-Za-z≈…]+)/g, '<span class="u">$1</span>');
 const cd = (exp, prefix = '') => `<span class="cd" data-exp="${esc(exp)}" data-prefix="${esc(prefix)}">${unitize(cdText(exp, prefix))}</span>`;
@@ -873,7 +974,19 @@ const nameLink = name => { const it = findByName(name); return it ? link(it.id, 
 // upstream sometimes sends raw internal names for new nodes ("TauNode156", "Convoy_defense")
 const rawNode = s => /^[A-Za-z]*Node\d+$/.test(s || '');
 const fisMission = f => esc((f.missionType || '').replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase()));
-const fisWhere = f => (rawNode(f.node) ? '<span class="nodename">Node name not in data yet</span>' : esc(f.node)) + (f.enemy && !rawNode(f.enemy) ? ` · ${esc(f.enemy)}` : '');
+// a node with only an internal name is left out rather than shown as a placeholder
+const fisWhere = f => [rawNode(f.node) ? '' : esc(f.node), f.enemy && !rawNode(f.enemy) ? esc(f.enemy) : ''].filter(Boolean).join(' · ');
+
+// Baro's stock: items with a Framedex page first, by category; the rest (internal names, cosmetics) folded away
+function baroStock(inventory) {
+  const rows = inventory.map(i => ({ i, it: findByName(i.item) }));
+  const known = rows.filter(x => x.it).sort((a, b) => ORDER.indexOf(a.it.cat) - ORDER.indexOf(b.it.cat) || a.it.n.localeCompare(b.it.n));
+  const other = rows.filter(x => !x.it);
+  const tidy = s => s.replace(/\bKiteer\b/gi, '').replace(/\bItem [A-Z]\b/g, '').replace(/\s+/g, ' ').trim();
+  const li = ({ i, it }) => `<li><span>${it ? `${link(it.id, i.item)} <small class="muted">${esc(CAT_LABEL[it.cat] || '')}</small>` : esc(tidy(i.item))}</span><span class="ducats">${fmt(i.ducats)} ducats <span class="cr">· ${fmt(i.credits)} cr</span></span></li>`;
+  return `${known.length ? `<ul class="baro-inv">${known.map(li).join('')}</ul>` : ''}
+    ${other.length ? `<details class="more-list"><summary>${other.length} more ${other.length === 1 ? 'item' : 'items'} without a Framedex page</summary><ul class="baro-inv">${other.map(li).join('')}</ul></details>` : ''}`;
+}
 
 function renderLive() {
   if (!ws) return;
@@ -909,7 +1022,7 @@ function renderLive() {
     ${ws.duviriCycle?.choices?.length ? `<div class="label">Circuit picks this week</div>${ws.duviriCycle.choices.map(ch => `<div class="pills" style="margin-bottom:6px">${ch.choices.map(c => { const it = findByName(c); return it ? `<a class="pill" href="#/i/${esc(it.id)}">${esc(c)}</a>` : `<span class="pill">${esc(c)}</span>`; }).join('')}</div>`).join('')}` : ''}</div>`);
 
   if (baro) cards.push(`<div class="card"><h2>Baro Ki’Teer <small>${baroHere ? `${esc(baro.location)} · leaves in ${cd(baro.expiry)}` : `arrives in ${cd(baro.activation)} · ${esc(baro.location)}`}</small></h2>
-    ${baroHere && baro.inventory?.length ? `<ul class="baro-inv">${baro.inventory.map(i => `<li><span>${nameLink(i.item)}</span><span class="ducats">${fmt(i.ducats)} ducats <span class="cr">· ${fmt(i.credits)} cr</span></span></li>`).join('')}</ul>` : '<p class="muted" style="margin:0">His stock shows up here when he arrives.</p>'}</div>`);
+    ${baroHere && baro.inventory?.length ? baroStock(baro.inventory) : '<p class="muted" style="margin:0">His stock shows up here when he arrives.</p>'}</div>`);
 
   if (ws.sortie?.variants?.length) cards.push(`<div class="card"><h2>Sortie <small>${esc(ws.sortie.boss)} · ${cd(ws.sortie.expiry)}</small></h2><ul class="list">
     ${ws.sortie.variants.map(v => `<li>${esc(v.missionType)} <span class="node">${esc(v.node)}</span><div class="sub">${esc(v.modifier)}</div></li>`).join('')}</ul></div>`);
@@ -957,7 +1070,10 @@ function bind() {
     applyFilters();
   });
   let timer;
-  const flush = () => { clearTimeout(timer); if (state.q !== $('#q').value.trim()) { state.q = $('#q').value.trim(); applyFilters(); } };
+  const flush = () => { clearTimeout(timer); if (state.q !== $('#q').value.trim()) { state.q = $('#q').value.trim(); applyFilters(); syncSearchURL(); } };
+  const clearSearch = () => { $('#q').value = ''; flush(); };
+  $('#q-clear').addEventListener('click', () => { clearSearch(); $('#q').focus(); });
+  $('.brand').addEventListener('click', clearSearch);
   $('#q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(flush, 90); });
   $('#q').addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

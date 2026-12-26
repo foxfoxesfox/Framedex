@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Framedex by Planarcadia · Warframe item and relic lookup</title>
-  <meta name="description" content="The Planarcadia clan’s Warframe catalogue. Look up any Warframe, weapon, mod, arcane or relic to see how to get it, where each part drops and what it sells for. Farm now shows which relics are worth cracking.">
+  <meta name="description" content="The Planarcadia clan’s Warframe catalogue. Look up any Warframe, weapon, mod, arcane or relic to see how to get it, where each part drops and what it sells for. The Farm now page shows which relics are worth opening right now.">
   <meta name="theme-color" content="#120d22">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://cdn.warframestat.us" crossorigin>
@@ -28,19 +28,20 @@
     </nav>
   </header>
 
-  <div class="ticker" id="ticker" aria-label="Live in Warframe"><span class="muted">Loading live game data…</span></div>
+  <div class="ticker" id="ticker" aria-label="Now in Warframe"><span class="muted">Loading live game data…</span></div>
 
   <main class="layout">
     <section class="list-pane" aria-labelledby="list-title">
       <div class="list-head">
         <h1 id="list-title">All items</h1>
+        <button class="q-clear" id="q-clear" type="button" hidden>Clear search</button>
         <span class="count" id="count"></span>
       </div>
       <div class="chips" id="cats" role="tablist" aria-label="Category"></div>
       <div class="filters">
         <label class="toggle"><input type="checkbox" id="f-prime"> Prime only</label>
         <label class="toggle"><input type="checkbox" id="f-unvaulted"> Hide vaulted</label>
-        <label class="toggle"><input type="checkbox" id="f-tradable"> Tradable</label>
+        <label class="toggle"><input type="checkbox" id="f-tradable"> Tradable only</label>
         <label class="sort">Sort
           <select id="f-sort">
             <option value="name">Name</option>
@@ -60,7 +61,7 @@
   </main>
 
   <footer class="foot">
-    <p>Item data from <a href="https://github.com/WFCD/warframe-items">WFCD warframe-items</a> · live data from <a href="https://docs.warframestat.us">warframestat.us</a> · prices from <a href="https://warframe.market">warframe.market</a> · <span id="built"></span></p>
+    <p>Items from <a href="https://github.com/WFCD/warframe-items">WFCD warframe-items</a> · world state from <a href="https://docs.warframestat.us">warframestat.us</a> · prices from <a href="https://warframe.market">warframe.market</a> · <span id="built"></span></p>
     <p>Fan-made by the Planarcadia clan. Not affiliated with Digital Extremes or HoYoverse. Warframe and its content are trademarks of Digital Extremes Ltd. The clan name comes from Honkai: Star Rail.</p>
     <p><a href="https://foxesvx.dev">made by martin · foxesvx.dev</a></p>
   </footer>

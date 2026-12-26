@@ -1,12 +1,12 @@
 # Framedex by Planarcadia
 
-Framedex is the Planarcadia clan's quick-lookup catalogue for Warframe. Its arcade look is an original design inspired by the clan's namesake, Planarcadia in Honkai: Star Rail. Search any Warframe, weapon, mod, arcane, relic, resource or mission to see:
+Framedex is the Planarcadia clan's quick-lookup catalogue for Warframe. The arcade look takes its cue from the clan's namesake, Planarcadia in Honkai: Star Rail, but uses no art or assets from that game. Search any Warframe, weapon, mod, arcane, relic, resource or mission to see:
 
 - how to get it, written out as a route (blueprint source, best place for each part, which relics have a fissure open now);
 - where every part drops, with relic odds from Intact to Radiant and which relics are vaulted;
 - what it trades for on warframe.market, whether the set or the parts are cheaper, and which parts are better sold to Baro for ducats;
 - for relics, the average platinum per opening at Intact and Radiant;
-- for missions and enemies, everything that drops there.
+- for missions and enemies, everything they drop.
 
 A Farm now page matches open Void Fissures to the unvaulted relics worth opening, and a side panel shows what's live in the game.
 
