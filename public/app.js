@@ -112,6 +112,8 @@ async function loadItems() {
     if (!state.byName.has(key)) state.byName.set(key, it);
     // search: the name, then each part / relic reward on its own (so words from two different parts never combine), then type and mod fit
     it._name = key;
+    // Primed mods come marked prime in the data, but they aren't Prime items: no badge, no "Prime only" match
+    if (it.prime && /^Primed /.test(it.n) && (it.cat === 'mod' || it.cat === 'arcane')) it.prime = false;
     it._subs = [...(it.parts || []), ...(it.rewards || [])].map(p => [norm(p.n), p.n]);
     it._extra = norm([it.t, it.mod?.compat].filter(Boolean).join(' '));
   }
@@ -363,7 +365,8 @@ function dropRow(d, tiers) {
     else {
       const tier = relicTier(d.l), o = openFor(tiers, tier);
       const title = o.own.length ? `${tier} fissure open now` : 'Omnia fissure open now';
-      tag = o.own.length || o.omnia.length ? `<a class="badge live" href="#/farm" title="${esc(title)}">${icon('bolt')}Fissure open</a>` : '<span class="badge avail">Unvaulted</span>';
+      // phones show just "Open", so the row stays one line; the full name is kept for screen readers
+      tag = o.own.length || o.omnia.length ? `<a class="badge live" href="#/farm" title="${esc(title)}" aria-label="${esc(title)}">${icon('bolt')}<span class="lbl-l">Fissure open</span><span class="lbl-s">Open</span></a>` : '<span class="badge avail">Unvaulted</span>';
     }
   }
   const sq = d.id && TIER_HUE[relicTier(d.l)] ? `<span class="hue" style="--hue:${TIER_HUE[relicTier(d.l)]}"></span>` : '';
@@ -622,13 +625,15 @@ async function fillPrices(it, view) {
     const all = [...notes, ...(extra ? [extra] : [])];
     // the one place on the page that gives the price date
     if (cells.some(c => c.includes('≈'))) all.push(`warframe.market daily averages${priceDay ? `, ${fmtDay(priceDay)}` : ''}.`);
-    box.innerHTML = `${cells.length ? `<dl class="answer-grid">${cells.join('')}</dl>` : ''}${all.length ? `<p class="answer-note">${all.join(' ')}</p>` : ''}`;
+    box.innerHTML = `${cells.length ? `<dl class="answer-grid${twoCol ? ' two' : ''}">${cells.join('')}</dl>` : ''}${all.length ? `<p class="answer-note">${all.join(' ')}</p>` : ''}`;
   };
 
   // live orders where the site can reach warframe.market (not the hosted site); the daily average otherwise
-  let setSell = null, crossed = false;
+  let setSell = null, crossed = false, twoCol = false;
   if (orders && !orders.missing) {
     const ranked = ['mod', 'arcane'].includes(it.cat) && it.mod?.rank;
+    // unranked and max rank on their own rows, seller then buyer, instead of wrapping 3 + 1
+    twoCol = !!ranked;
     const groups = ranked ? [['unranked · ', o => !o.r], [`rank ${it.mod.rank} · `, o => o.r === it.mod.rank]] : [['', () => true]];
     for (const [label, f] of groups) {
       const sell = orders.sell.filter(o => online(o) && f(o)).map(o => o.p);
@@ -735,7 +740,8 @@ function showDetail(html, title) {
     const b = e.currentTarget;
     navigator.clipboard?.writeText(location.href).then(() => {
       b.classList.add('done'); b.innerHTML = `${icon('check')} <span class="lbl-l">Link copied</span>`;
-      setTimeout(() => { b.classList.remove('done'); b.innerHTML = `${icon('link')} <span class="lbl-l">Copy link</span>`; }, 1600);
+      b.setAttribute('aria-label', 'Link copied'); announce('Link copied');
+      setTimeout(() => { b.classList.remove('done'); b.innerHTML = `${icon('link')} <span class="lbl-l">Copy link</span>`; b.setAttribute('aria-label', 'Copy link'); }, 1600);
     });
   });
 }
@@ -937,6 +943,13 @@ function wishButton(it) {
   const on = wish.has(it.id);
   return `<button class="btn ${on ? 'on' : 'primary'}" type="button" data-wish="${esc(it.id)}" aria-pressed="${on}">${icon('heart')} <span class="lbl-l">${on ? 'On your wishlist' : 'Add to wishlist'}</span><span class="lbl-s">${on ? 'Saved' : 'Wishlist'}</span></button>`;
 }
+// read out to screen readers only, for changes that are already visible on screen (e.g. "Link copied" on a button)
+function announce(text) {
+  let el = $('#announce');
+  if (!el) { el = document.createElement('div'); el.id = 'announce'; el.className = 'sr-only'; el.setAttribute('role', 'status'); document.body.append(el); }
+  el.textContent = '';
+  setTimeout(() => { el.textContent = text; }, 50);
+}
 // a short-lived message at the bottom of the screen, with an optional action (e.g. Undo)
 let toastTimer = null;
 function toast(text, actionLabel, onAction) {
@@ -999,7 +1012,7 @@ async function renderClan(view) {
     const b = e.currentTarget;
     const url = `${location.origin}${location.pathname}#/clan?w=${encodeURIComponent([...wish].join(','))}`;
     navigator.clipboard?.writeText(url).then(() => {
-      b.classList.add('done'); b.innerHTML = `${icon('check')} <span>Copied. Paste it in clan chat.</span>`;
+      b.classList.add('done'); b.innerHTML = `${icon('check')} <span>Copied. Paste it in clan chat.</span>`; announce('Link copied. Paste it in clan chat.');
       setTimeout(() => { b.classList.remove('done'); b.innerHTML = `${icon('share')} <span>Copy link for the clan</span>`; }, 2500);
     });
   });
