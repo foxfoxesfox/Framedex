@@ -35,18 +35,21 @@ Live at `wf.foxesvx.dev`.
 
 Item data refreshes every time the site deploys. If WFCD can't be reached during a build, the build keeps the data already in `public/data` instead of failing.
 
-### Prices: build on your PC
+### Prices: refreshed daily by a GitHub Action
 
 warframe.market refuses requests from Cloudflare (403), both from the Pages build and from the functions. So:
 
-- Run `npm run build` on your own PC and commit `public/data/prices.json` and `data/market.json`. They hold warframe.market's daily prices and its item list (which links each item to its market page). The Cloudflare build reuses these committed copies when warframe.market refuses it.
-- To refresh prices, build again on your PC and push. The site shows the date the prices are from.
+- `public/data/prices.json` and `data/market.json` are committed. They hold warframe.market's daily prices and its item list (which links each item to its market page). The Cloudflare build reuses these committed copies when warframe.market refuses it.
+- `.github/workflows/prices.yml` runs every day at 02:17 UTC on GitHub's servers. It downloads the prices, commits them, and the push makes Cloudflare rebuild the site. The item list is committed only when warframe.market adds items. To run it now: GitHub → Actions → Update prices → Run workflow.
+- If warframe.market refuses GitHub too, the run fails with a red X (GitHub emails you) and the site keeps the last prices. Then refresh by hand: run `npm run build` on your PC, commit those two files and push. The site always shows the date the prices are from.
+- The Action pushes to `main`, so pull in GitHub Desktop before you push your own changes.
 - Live "cheapest seller online" prices only work where warframe.market answers, which today means the local dev server. On the hosted site the first refused request switches them off for the visit, and pages fall back to the daily averages.
 
 ## Files
 
 - `scripts/build-data.mjs`: pulls the WFCD category files and warframe.market's item list and daily prices, and writes `items.json` (about 3.5 MB, 490 KB gzipped), `locations.json` (about 1 MB, 135 KB gzipped, loaded only on location pages) and `prices.json`
 - `data/market.json`: saved warframe.market item list, reused by builds that can't reach warframe.market (not served)
+- `.github/workflows/prices.yml`: the daily price refresh
 - `public/`: the site (`index.html`, `style.css`, `app.js`)
 - `functions/api/live.js`: world-state proxy (Baro, fissures, sortie, cycles, Nightwave, invasions), cached 60 seconds
 - `functions/api/price/[slug].js`: current warframe.market orders for one item, cached 3 minutes

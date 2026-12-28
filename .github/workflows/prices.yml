@@ -1,0 +1,48 @@
+# Refreshes the warframe.market daily prices once a day and commits them.
+# Cloudflare Pages can't fetch them itself (warframe.market refuses Cloudflare), so this job does it
+# and the push makes Cloudflare rebuild the site with the new prices.
+name: Update prices
+
+on:
+  schedule:
+    - cron: '17 2 * * *' # every day at 02:17 UTC, after warframe.market's daily figures roll over
+  workflow_dispatch: # "Run workflow" button on the Actions tab
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prices
+  cancel-in-progress: false
+
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+
+      - name: Download game data and prices
+        run: node scripts/build-data.mjs
+
+      - name: Commit new prices
+        run: |
+          git add public/data/prices.json data/market.json
+          if git diff --cached --quiet; then
+            echo "Nothing new to commit."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Update prices from warframe.market"
+            git push
+          fi
+
+      # The build keeps the old prices if warframe.market refuses it, so check they were actually refreshed.
+      # A failed run shows a red X on the Actions tab and GitHub emails you; the site keeps the last prices.
+      - name: Check the prices were refreshed
+        run: |
+          node -e "const at=new Date(require('./public/data/prices.json').at); const age=(Date.now()-at)/36e5; console.log('Prices from', at.toISOString()); if (age > 1) { console.log('::error::warframe.market did not send new prices. The site keeps the last ones.'); process.exit(1); }"

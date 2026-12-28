@@ -39,8 +39,9 @@ try {
 }
 
 // warframe.market refuses requests from Cloudflare (403), including the Pages build. So the market data is
-// fetched when you build on your own PC and committed: data/market.json (item list, not served) and
-// public/data/prices.json (daily prices). A build that can't reach warframe.market reuses the committed copies.
+// fetched elsewhere (the daily GitHub Action in .github/workflows/prices.yml, or a build on your own PC) and
+// committed: data/market.json (item list, not served) and public/data/prices.json (daily prices).
+// A build that can't reach warframe.market reuses the committed copies.
 const WFM_HEADERS = { accept: 'application/json', language: 'en', platform: 'pc', 'user-agent': 'Framedex/1.0 (Warframe item catalogue fan site)' };
 const MARKET_SAVED = join(ROOT, 'data', 'market.json');
 const PRICES_OUT = join(ROOT, 'public', 'data', 'prices.json');
@@ -59,8 +60,13 @@ async function loadMarket() {
     }
     const list = (JSON.parse(text).data || []).filter(m => m.gameRef).map(m => ({ gameRef: m.gameRef, slug: m.slug, id: m.id, prime: !!m.tags?.includes('prime') }));
     if (!list.length) throw new Error('empty item list');
-    await mkdir(dirname(MARKET_SAVED), { recursive: true });
-    await writeFile(MARKET_SAVED, JSON.stringify({ at: new Date().toISOString(), items: list.map(m => [m.gameRef, m.slug, m.id, m.prime ? 1 : 0]) }));
+    // only rewrite the saved list when warframe.market's items changed, so the daily price job doesn't commit it for nothing
+    const rows = list.map(m => [m.gameRef, m.slug, m.id, m.prime ? 1 : 0]);
+    const prev = existsSync(MARKET_SAVED) ? JSON.parse(await readFile(MARKET_SAVED, 'utf8')) : null;
+    if (JSON.stringify(prev?.items) !== JSON.stringify(rows)) {
+      await mkdir(dirname(MARKET_SAVED), { recursive: true });
+      await writeFile(MARKET_SAVED, JSON.stringify({ at: new Date().toISOString(), items: rows }));
+    }
     return list;
   } catch (err) {
     if (existsSync(MARKET_SAVED)) {
