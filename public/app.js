@@ -48,14 +48,20 @@ const ICONS = {
 };
 // a high-score board: rows of { tag, tier, name (html), sub, score, cls }
 // cls: 'ranked' (value-ordered, #1 earns gold) and/or 'notag' (single-tier board, the card already names the tier)
-const SHORT_TAG = { REQUIEM: 'REQ', OMNIA: 'OMN', UNCOMMON: 'UNC', COMMON: 'COM' };
-// long tags use their short form everywhere, so they never clip; the full name stays in the tooltip
-const tagHTML = t => { const u = String(t || '').toUpperCase(); const s = SHORT_TAG[u]; return s ? `<abbr title="${esc(u)}">${s}</abbr>` : esc(u); };
+const SHORT_TAG = { REQUIEM: 'Req', OMNIA: 'Omn', UNCOMMON: 'Unc', COMMON: 'Com' };
+// tags read the way the game writes them (Lith, Rare); long ones use their short form so they never clip,
+// with the full name in the tooltip
+const tagHTML = t => {
+  const s = String(t || ''), name = s.charAt(0).toUpperCase() + s.slice(1).toLowerCase(), short = SHORT_TAG[s.toUpperCase()];
+  return short ? `<abbr title="${esc(name)}">${short}</abbr>` : esc(name);
+};
 const hiscore = (rows, cls = '') => `<ol class="hiscore ${cls}">${rows.map((r, i) => `<li>
   <span class="hs-tag t-${esc(r.tier || '')}" ${r.hue ? `style="--tier:${r.hue}"` : ''}>${tagHTML(r.tag)}</span>
   <span class="hs-name">${r.name}${r.sub ? `<small>${r.sub}</small>` : ''}</span>
   <span class="hs-score ${r.cls || ''}" style="--i:${i}">${/</.test(r.score) ? r.score : unitize(r.score)}</span></li>`).join('')}</ol>`;
-const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+const icon = (n, cls = '') => `<svg class="i${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+// names with numbers sort the way players read them: V8 before V10
+const coll = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 const ARROW = '<span class="arrow" aria-hidden="true">→</span><span class="sr-only"> to </span>';
 
 const $ = s => document.querySelector(s);
@@ -66,13 +72,19 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const fmt = n => (typeof n === 'number' ? n.toLocaleString('en-US') : n);
 const plat = n => (n == null ? '–' : `${Math.round(n * 10) / 10}p`);
 const img = (name, cls = 'thumb') => name
-  ? `<img class="${cls}" src="${IMG}${encodeURIComponent(name)}" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">`
+  ? `<img class="${cls}" src="${IMG}${encodeURIComponent(name)}" alt="" loading="lazy" decoding="async" onerror="this.removeAttribute('src');this.classList.add('noimg')">`
   : `<span class="${cls}"></span>`;
 const link = (id, text) => (id ? `<a href="#/i/${esc(id)}">${esc(text)}</a>` : esc(text));
+// "Rhino Prime Chassis Blueprint" (a relic reward) is the part "Rhino Prime Chassis" of Rhino Prime
+const partBase = s => norm(s).replace(/ blueprint$/, '');
+// a link to the item that also opens at the named part
+const partLink = (id, name) => {
+  const p = id && state.byId.get(id)?.parts?.find(x => partBase(x.n) === partBase(name));
+  return id ? `<a href="#/i/${esc(id)}${p ? `?part=${esc(slugify(p.n))}` : ''}">${esc(name)}</a>` : esc(name);
+};
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const slugify = s => s.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const locSlug = l => slugify(String(l).replace(/,\s*Rotation [A-Z]$/, ''));
-const aOrAn = w => (/^[AEIOU]/i.test(w) ? 'an' : 'a');
 // what a mod fits, with the item data's shouting ("WARFRAME") turned into normal case
 const fits = s => String(s || '').replace(/\b[A-Z]{3,}\b/g, w => w[0] + w.slice(1).toLowerCase());
 // "A", "A and B", "A, B and C"
@@ -249,12 +261,13 @@ function applyFilters() {
   const by = {
     // with no search in "All", group by category (Warframes first) instead of a pure A–Z list
     name: !tokens.length && state.cat === 'all'
-      ? (a, b) => ORDER.indexOf(a[1].cat) - ORDER.indexOf(b[1].cat) || a[1].n.localeCompare(b[1].n)
-      : (a, b) => a[1].n.localeCompare(b[1].n),
-    new: (a, b) => (b[1].added || '').localeCompare(a[1].added || '') || a[1].n.localeCompare(b[1].n),
-    mr: (a, b) => (b[1].mr || 0) - (a[1].mr || 0) || a[1].n.localeCompare(b[1].n),
+      ? (a, b) => ORDER.indexOf(a[1].cat) - ORDER.indexOf(b[1].cat) || coll.compare(a[1].n, b[1].n)
+      : (a, b) => coll.compare(a[1].n, b[1].n),
+    new: (a, b) => (b[1].added || '').localeCompare(a[1].added || '') || coll.compare(a[1].n, b[1].n),
+    mr: (a, b) => (b[1].mr || 0) - (a[1].mr || 0) || coll.compare(a[1].n, b[1].n),
   }[state.sort];
-  out.sort((a, b) => (tokens.length ? b[0] - a[0] : 0) || by(a, b));
+  // a search that matches equally well lists what you can still get first: vaulted relics and items go last
+  out.sort((a, b) => (tokens.length ? b[0] - a[0] || !!a[1].vaulted - !!b[1].vaulted : 0) || by(a, b));
   state.results = out.map(x => x[1]);
   state.shown = 0;
   state.active = tokens.length && state.results.length ? 0 : -1;
@@ -266,7 +279,7 @@ function applyFilters() {
   $('#list-q').innerHTML = state.q ? `${fuzzy ? 'No exact match for' : 'For'} <b>“${esc(state.q)}”</b>${state.cat !== 'all' ? ` in ${esc(CAT_LABEL[state.cat])}` : ''} · <button type="button">Clear</button>` : '';
   if (!state.results.length) {
     $('#rows').innerHTML = `<li class="empty"><b>Nothing matches${state.q ? ` “${esc(state.q)}”` : ''}</b>
-      ${narrowed ? 'Filters are narrowing the list. Clear them to search everything.' : 'Check the spelling, or search a part name like “chassis”, a relic like “lith g1”, or a mission like “fossa”.'}
+      ${narrowed ? 'Filters are hiding some items.' : 'Check the spelling, or try a part (“chassis”), relic (“lith g1”) or mission (“fossa”).'}
       ${narrowed ? `<br><button class="btn" type="button" id="clear-filters">Clear filters</button>` : ''}</li>`;
   }
   renderMore();
@@ -343,25 +356,33 @@ const chance = d => (d.chR != null ? `<b>${d.ch}%</b>${ARROW}${d.chR}%` : d.ch !
 const relicTier = name => (name.match(/^(Lith|Meso|Neo|Axi|Requiem)/) || [])[1];
 const locLink = l => (state.locSet.has(locSlug(l)) ? `<a href="#/loc/${esc(locSlug(l))}">${esc(l)}</a>` : esc(l));
 
-function dropsHTML(drops, cap = 4) {
+function dropRow(d, tiers) {
+  let tag = '';
+  if (d.id) {
+    if (d.vaulted) tag = '<span class="badge vaulted">Vaulted</span>';
+    else {
+      const tier = relicTier(d.l), o = openFor(tiers, tier);
+      const title = o.own.length ? `${tier} fissure open now` : 'Omnia fissure open now';
+      tag = o.own.length || o.omnia.length ? `<a class="badge live" href="#/farm" title="${esc(title)}">${icon('bolt')}Fissure open</a>` : '<span class="badge avail">Unvaulted</span>';
+    }
+  }
+  const sq = d.id && TIER_HUE[relicTier(d.l)] ? `<span class="hue" style="--hue:${TIER_HUE[relicTier(d.l)]}"></span>` : '';
+  return `<li><span class="loc${d.vaulted ? ' vaulted' : ''}">${sq}${d.id ? link(d.id, d.l) : locLink(d.l)}${tag}</span><span class="ch">${chance(d)}</span></li>`;
+}
+const moreButton = (rest, label) => `<li><button class="more" type="button" data-more='${esc(JSON.stringify(rest))}'>${label} ${icon('down')}</button></li>`;
+// sources in the order you'd use them: a relic with a fissure open now, then other unvaulted relics and missions
+// (best odds first), and vaulted relics folded away at the end
+function dropsHTML(drops, cap = 4, foldVaulted = true) {
   if (!drops?.length) return '';
   const tiers = openFissures();
-  const li = d => {
-    let tag = '';
-    if (d.id) {
-      if (d.vaulted) tag = '<span class="badge vaulted">Vaulted</span>';
-      else {
-        const tier = relicTier(d.l), o = openFor(tiers, tier);
-        const title = o.own.length ? `${aOrAn(tier) === 'an' ? 'An' : 'A'} ${tier} fissure is open now` : 'An Omnia fissure is open now, and it takes a relic of any tier';
-        tag = o.own.length || o.omnia.length ? `<a class="badge live" href="#/farm" title="${esc(title)}">${icon('bolt')}Fissure open</a>` : '<span class="badge avail">Unvaulted</span>';
-      }
-    }
-    const sq = d.id && TIER_HUE[relicTier(d.l)] ? `<span class="hue" style="--hue:${TIER_HUE[relicTier(d.l)]}"></span>` : '';
-    return `<li><span class="loc${d.vaulted ? ' vaulted' : ''}">${sq}${d.id ? link(d.id, d.l) : locLink(d.l)}${tag}</span><span class="ch">${chance(d)}</span></li>`;
-  };
-  const rest = drops.slice(cap);
-  return drops.slice(0, cap).map(li).join('') +
-    (rest.length ? `<li><button class="more" type="button" data-more='${esc(JSON.stringify(rest))}'>${rest.length} more ${rest.length === 1 ? 'source' : 'sources'} ${icon('down')}</button></li>` : '');
+  const rank = d => (d.id && d.vaulted ? 2 : d.id && openCount(tiers, relicTier(d.l)) ? 0 : 1);
+  const sorted = [...drops].sort((a, b) => rank(a) - rank(b) || (b.ch ?? 0) - (a.ch ?? 0) || coll.compare(a.l, b.l));
+  const vaulted = foldVaulted ? sorted.filter(d => d.id && d.vaulted) : [];
+  const live = foldVaulted ? sorted.filter(d => !(d.id && d.vaulted)) : sorted;
+  const rest = live.slice(cap);
+  return live.slice(0, cap).map(d => dropRow(d, tiers)).join('')
+    + (rest.length ? moreButton(rest, `${rest.length} more ${rest.length === 1 ? 'source' : 'sources'}`) : '')
+    + (vaulted.length ? moreButton(vaulted, `${vaulted.length} vaulted ${vaulted.length === 1 ? 'relic' : 'relics'}`) : '');
 }
 
 const stat = (k, v) => `<div class="stat"><dt>${esc(k)}</dt><dd>${v}</dd></div>`;
@@ -377,23 +398,22 @@ function howToGet(it) {
   const parts = (it.parts || []).filter(p => p.drops?.length || p.ducats || isOwnBlueprint(it, p));
   const tiers = openFissures();
   if (FOUNDERS.has(it.n)) {
-    lines.push(`${esc(it.n)} was a reward for Founders, who backed Warframe in 2012 and 2013. It can’t be traded, and there’s no way to get it now.`);
+    lines.push('A 2012–2013 Founders reward. It can’t be traded or obtained now.');
   } else if (isPrimed(it)) {
     const here = liveSources().get(it._name)?.startsWith('Baro');
-    lines.push(here ? 'Baro Ki’Teer has it on this visit. Primed mods also trade between players.'
-      : 'Baro Ki’Teer sells Primed mods on some of his visits, and you can trade for them.');
+    lines.push(here ? 'Baro has it this visit, or trade for it.' : 'Baro sells it on some visits, or trade for it.');
   } else if (it.parts?.length && it.prime) {
     if (it.vaulted) {
-      lines.push(`${esc(it.n)} is vaulted: its relics don’t drop in missions until Prime Resurgence brings them back. Trading is the quickest way to get it${it.m ? '<span data-set-clause></span>' : ''}.`);
+      lines.push('Vaulted, so trade for it.');
     } else {
+      // what only Framedex can say: how many parts have a fissure open for their relics right now
       const relicParts = parts.filter(p => p.drops?.some(d => d.id && !d.vaulted));
       const openNow = relicParts.filter(p => p.drops.some(d => d.id && !d.vaulted && openCount(tiers, relicTier(d.l))));
       const n = relicParts.length, k = openNow.length;
-      const nowLine = !ws || wsStale() || !n ? ''
-        : k === n ? (n === 1 ? ' Its part has a matching fissure open right now.' : ` All ${n} parts have a matching fissure open right now.`)
-        : k ? ` Right now ${k} of ${n} parts ${k === 1 ? 'has' : 'have'} a matching fissure open.`
-        : n === 1 ? ' Its part has no matching fissure open right now.' : ` None of the ${n} parts has a matching fissure open right now.`;
-      lines.push(`Open the relics below in Void Fissures, then build it in the Foundry.${nowLine}`);
+      lines.push(!ws || wsStale() || !n ? 'Farm the relics below.'
+        : k === n ? (n === 1 ? 'A fissure is open now for its part.' : `Fissures open now for all ${n} parts.`)
+        : k ? `Fissures open now for ${k} of ${n} parts.`
+        : n === 1 ? 'No fissure open for its part right now.' : `No fissure open for any of its ${n} parts right now.`);
     }
   } else if (it.parts?.length) {
     const bp = it.parts.find(p => isOwnBlueprint(it, p));
@@ -409,10 +429,14 @@ function howToGet(it) {
     if (it.build?.plat) lines.push(`Or buy it ready-built from the in-game Market for ${fmt(it.build.plat)} platinum.`);
   } else if (it.drops?.length && it.cat !== 'relic') {
     const best = it.drops[0];
-    lines.push(`It drops in ${it.drops.length >= 12 ? 'many places' : `${it.drops.length} ${it.drops.length === 1 ? 'place' : 'places'}`}. Best odds: ${best.id ? link(best.id, best.l) : locLink(best.l)}${best.ch ? ` at ${best.ch}%` : ''}.${it.tradable ? ' You can also trade for it.' : ''}`);
+    // several sources can share the top chance; naming one of them "best" would mislead
+    const tied = it.drops.filter(d => d.ch === best.ch).length;
+    const where = best.id ? link(best.id, best.l) : locLink(best.l);
+    const odds = !best.ch ? `Best odds: ${where}.` : tied > 1 ? `Best odds: ${best.ch}%, at ${where} and ${tied - 1} more.` : `Best odds: ${where} at ${best.ch}%.`;
+    lines.push(`It drops in ${it.drops.length >= 12 ? 'many places' : `${it.drops.length} ${it.drops.length === 1 ? 'place' : 'places'}`}. ${odds}${it.tradable ? ' You can also trade for it.' : ''}`);
   } else if (it.cat === 'relic') {
-    if (it.vaulted) lines.push('This relic is vaulted and no longer drops. Trade for one, or wait for Prime Resurgence to bring it back.');
-    else if (it.drops?.length) lines.push(`Best odds: ${locLink(it.drops[0].l)} at ${it.drops[0].ch}%. Open it in ${aOrAn(it.tier)} ${esc(it.tier)}${it.tier === 'Omnia' ? '' : ' or Omnia'} fissure.`);
+    // an unvaulted relic needs no sentence: the list of where it drops follows
+    if (it.vaulted) lines.push('Vaulted. Trade for one or wait for Prime Resurgence.');
   } else if (it.cat !== 'resource') {
     lines.push(`Not a mission drop. Check the wiki for its source${it.tradable ? ', or trade for it' : ''}.`);
   }
@@ -421,57 +445,65 @@ function howToGet(it) {
 
 function renderDetail(it) {
   const live = liveSources().get(it._name);
-  const tags = [`<span class="badge">${esc(it.t || CAT_LABEL[it.cat])}</span>`];
+  // the item's type ("Pistol", "Warframe") is on the line under the name, so the badges only carry status
+  const tags = [];
   if (it.prime) tags.push('<span class="badge prime">Prime</span>');
   const sb = statusBadge(it); if (sb) tags.push(sb);
   if (live) tags.push(`<a class="badge live" href="#/live">${icon('bolt')}${esc(live)}</a>`);
   if (it.tradable) tags.push('<span class="badge">Tradable</span>');
 
   const ducatsTotal = (it.parts || []).reduce((t, p) => t + (p.ducats || 0) * (p.qty || 1), 0);
-  const facts = [
-    fact('Mastery rank', it.mr ? `MR ${it.mr}` : null),
-    fact('Build cost', it.build?.credits ? `${fmt(it.build.credits)} cr${it.build.time ? ` · ${fmtTime(it.build.time)}` : ''}` : null),
-    fact('Blueprint', it.build?.bp ? `${fmt(it.build.bp)} cr` : null),
-    fact('In-game Market', it.build?.plat ? `${fmt(it.build.plat)}p` : null),
-    fact('Ducats', ducatsTotal ? `${fmt(ducatsTotal)} for all parts` : null),
-    fact('Vaulted since', it.vaultDate ? fmtDate(it.vaultDate) : null),
-    fact('Released', it.added ? fmtDate(it.added) : null),
-  ].join('');
+  const factList = [
+    ['Mastery rank', it.mr ? `MR ${it.mr}` : null],
+    // with a parts list, the build cost is on its label instead
+    ['Build cost', it.build?.credits && !it.parts?.length ? `${fmt(it.build.credits)} cr${it.build.time ? ` · ${fmtTime(it.build.time)}` : ''}` : null],
+    ['Blueprint', it.build?.bp ? `${fmt(it.build.bp)} cr` : null],
+    ['In-game Market', it.build?.plat ? `${fmt(it.build.plat)}p` : null],
+    ['Ducats', ducatsTotal ? `${fmt(ducatsTotal)} for all parts` : null],
+    ['Vaulted since', it.vaultDate ? fmtDate(it.vaultDate) : null],
+    ['Released', it.added ? fmtDate(it.added) : null],
+  ].filter(f => f[1] != null);
+  // one or two facts and no description don't need a card: they join the line under the name
+  const factsInline = !it.desc && factList.length <= 2;
+  const facts = factsInline ? '' : factList.map(([k, v]) => fact(k, v)).join('');
+  const subLine = [esc(it.t || CAT_LABEL[it.cat] || ''), ...(factsInline ? factList.map(([k, v]) => (k === 'Mastery rank' ? v : `${k} ${v}`)) : [])].filter(Boolean).join(' · ');
+
+  // the answer sits in the header: a mod's effect at max rank, and the price (filled in by fillPrices)
+  const modMax = it.mod?.max?.length ? `<p class="answer-k">At max rank${it.mod.rank != null ? ` (${it.mod.rank})` : ''}</p><ul class="modlines">${it.mod.max.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : '';
+  const priced = !FOUNDERS.has(it.n) && (it.m || it.rewards?.length || (it.prime && it.parts?.some(p => p.m)));
+  const answer = modMax || priced ? `<div class="answer">${modMax}${priced ? '<div id="price" aria-live="polite"><p class="answer-note">Loading prices…</p></div>' : ''}</div>` : '';
 
   const s = [];
-  // set or parts: answered right under the name once every part has a live price (filled by fillPrices)
-  const verdict = it.prime && !FOUNDERS.has(it.n) && it.m && it.parts?.some(p => p.m);
-  s.push(`<a class="sticky-title" href="#/" aria-label="Back to all items">${icon('back')}<span>${esc(it.n)}</span></a><div class="card marquee" style="--hue:${hueOf(it)}"><a class="detail-close" href="#/"><span class="d">${icon('close')} Close</span><span class="m">${icon('back')} All items</span></a>
+  s.push(`<a class="sticky-title" data-list href="${esc(listHref())}" aria-label="Back to the list">${icon('back')}<span>${esc(it.n)}</span></a><div class="card marquee" style="--hue:${hueOf(it)}">${closeLink()}
     <div class="hero">${img(it.img, 'thumb lg')}<div><h2>${esc(it.n)}</h2>
-    <div class="sub">${esc(CAT_LABEL[it.cat] || '')}</div>
-    <div class="tags">${tags.join('')}</div></div></div>
-    ${verdict ? '<p class="verdict-strip" id="verdict" aria-live="polite">Checking live prices…</p>' : ''}
+    <div class="sub">${subLine}</div>
+    ${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}</div></div>
+    ${answer}
     <div class="actions">
       ${FOUNDERS.has(it.n) ? '' : wishButton(it)}
-      ${it.wiki ? `<a class="btn" href="${esc(it.wiki)}" target="_blank" rel="noopener">Wiki ${icon('external')}</a>` : ''}
-      ${it.m ? `<a class="btn" href="${marketURL(it.m)}" target="_blank" rel="noopener">warframe.market ${icon('external')}</a>` : ''}
-      <button class="btn" id="copy-link" type="button">${icon('link')} <span>Copy link</span></button>
+      ${it.wiki ? `<a class="btn" href="${esc(it.wiki)}" target="_blank" rel="noopener">Wiki ${icon('external', 'ext')}</a>` : ''}
+      ${it.m ? `<a class="btn" href="${marketURL(it.m)}" target="_blank" rel="noopener"><span class="lbl-l">warframe.market</span><span class="lbl-s">Market</span> ${icon('external', 'ext')}</a>` : ''}
+      <button class="btn" id="copy-link" type="button" aria-label="Copy link">${icon('link')} <span class="lbl-l">Copy link</span></button>
     </div></div>`);
-  // answer first: description and facts follow the route and the price
+  // answer first: description and facts follow the route
   const infoCard = it.desc || facts ? `<div class="card info"><h2>About</h2>
     ${it.desc ? `<p class="desc" style="margin-top:0">${esc(it.desc)}</p>` : ''}
     ${facts ? `<dl class="facts">${facts}</dl>` : ''}</div>` : '';
 
   const route = howToGet(it);
-  // vaulted items: trading is the answer, so the price comes before the parts
-  const priceCard = it.m || (it.prime && it.parts?.some(p => p.m)) ? `<div class="card" id="price-card"><h2>Price <small>warframe.market · PC</small></h2><div class="price-body"><p class="muted">Loading prices…</p></div></div>` : '';
   // a part whose relics are all vaulted collapses to one line
   const partDrops = drops => (drops.every(d => d.id && d.vaulted)
-    ? `<details class="more-list vaulted-drops"><summary>${drops.length} ${drops.length === 1 ? 'relic' : 'relics'} · all vaulted</summary><ul class="drops">${dropsHTML(drops, drops.length)}</ul></details>`
+    ? `<details class="more-list vaulted-drops"><summary>${drops.length} ${drops.length === 1 ? 'relic' : 'relics'} · all vaulted</summary><ul class="drops">${dropsHTML(drops, drops.length, false)}</ul></details>`
     : `<ul class="drops">${dropsHTML(drops)}</ul>`);
   if (it.parts?.length) {
     // components first, crafting resources (Orokin Cell, Neurodes) after
     const isRes = p => state.byName.get(norm(p.n))?.cat === 'resource';
     const parts = [...it.parts].sort((a, b) => isRes(a) - isRes(b));
     const relicOdds = it.parts.some(p => p.drops?.some(d => d.id && d.chR != null));
+    const partPrices = it.parts.some(p => p.m && p.ducats);
     s.push(`<div class="card"><h2>How to get it</h2>
       ${route.length ? `<div class="route">${route.map(l => `<p>${l}</p>`).join('')}</div>` : ''}
-      <div class="label">Parts${it.build?.credits ? ` <span class="muted">· ${fmt(it.build.credits)} credits${it.build.time ? ` and ${fmtTime(it.build.time)}` : ''} to build</span>` : ''}${relicOdds ? ` <span class="muted">· relic odds Intact${ARROW}Radiant</span>` : ''}</div>
+      <div class="label">Parts${it.build?.credits ? ` <span class="muted">· ${fmt(it.build.credits)} credits${it.build.time ? ` and ${fmtTime(it.build.time)}` : ''} to build</span>` : ''}${relicOdds ? ` <span class="muted">· relic odds Intact${ARROW}Radiant</span>` : ''}${partPrices ? ' <span class="muted">· ≈ daily average price</span>' : ''}</div>
       ${parts.map(p => {
         const own = isOwnBlueprint(it, p) && !p.drops?.length;
         const src = own ? (it.bpDrops?.length ? partDrops(it.bpDrops) : it.build?.bp ? `<p class="part-src">In-game Market · ${fmt(it.build.bp)} credits</p>` : '') : p.drops?.length ? partDrops(p.drops) : '';
@@ -485,7 +517,6 @@ function renderDetail(it) {
       ${it.drops?.length && it.cat !== 'relic' ? `<div class="label">${it.cat === 'resource' ? 'Drops from' : 'All sources'}</div><ul class="drops flat">${dropsHTML(it.drops, 6)}</ul>` : ''}</div>`);
   }
 
-  if (priceCard) s.push(priceCard);
   if (!it.rewards?.length) s.push(infoCard);
 
   if (it.rewards?.length) {
@@ -495,10 +526,9 @@ function renderDetail(it) {
     s.push(`<div class="card"><h2>Rewards <small>odds Intact${ARROW}Radiant · ≈ daily average price</small></h2>
       ${hiscore(it.rewards.map(r => ({
         tag: RAR[rarityOf(r)][0], hue: RAR[rarityOf(r)][1],
-        name: link(r.id, r.n), sub: `${r.ch}%${r.chR != null ? `${ARROW}${r.chR}%` : ''} · ${rarityOf(r)}`,
+        name: partLink(r.id, r.n), sub: `${r.ch}%${r.chR != null ? `${ARROW}${r.chR}%` : ''}`,
         score: r.m ? `<span data-p48="${esc(r.m)}">…</span>` : '<span class="none">no price</span>',
-      })), 'norank')}
-      <div class="relic-value" id="relic-value"></div></div>`);
+      })), 'norank')}</div>`);
     s.push(`<div class="card"><h2>How to get it</h2>${route.length ? `<div class="route">${route.map(l => `<p>${l}</p>`).join('')}</div>` : ''}
       ${it.drops?.length ? `<div class="label">Where this relic drops</div><ul class="drops flat">${dropsHTML(it.drops, 6)}</ul>` : ''}</div>`);
     s.push(infoCard);
@@ -508,9 +538,8 @@ function renderDetail(it) {
     const m = it.mod;
     // the item data flags some general mods (Primed Flow) as augments; a real augment fits one named Warframe or weapon
     const augFor = m.augment && m.compat && findByName(m.compat);
-    s.push(`<div class="card"><h2>${m.rank != null ? `At max rank (${m.rank})` : 'At max rank'}</h2>
-      ${m.max?.length ? `<ul class="modlines">${m.max.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
-      <div class="label">Details</div><dl class="stats">
+    // the effect at max rank is in the header; this card is the reference detail
+    s.push(`<div class="card"><h2>Details</h2><dl class="stats">
       ${m.rarity ? stat('Rarity', `<span class="r-${esc(m.rarity)}">${esc(m.rarity)}</span>`) : ''}
       ${m.pol ? stat('Polarity', esc(POL[m.pol] || m.pol)) : ''}
       ${m.drain != null ? stat('Base drain', m.drain) : ''}
@@ -536,9 +565,8 @@ function renderDetail(it) {
     const gaps = /\|[A-Z_]+\|/.test(it.passive || '');
     const passive = gaps ? esc(it.passive).replace(/\|[A-Z_]+\|/g, '<span class="gap">?</span>') : esc(it.passive || '');
     s.push(`<div class="card"><h2>Abilities</h2><ol class="abil">
-      ${it.passive ? `<li><span class="n"></span><b>Passive</b><p>${passive}</p></li>` : ''}
-      ${it.abilities.map((a, i) => `<li><span class="n">${i + 1}</span><b>${esc(a.n)}</b><p>${esc(a.d)}</p></li>`).join('')}</ol>
-      ${gaps ? `<p class="note">? is a number the item data leaves out.${it.wiki ? ` <a href="${esc(it.wiki)}" target="_blank" rel="noopener">The wiki has it</a>.` : ''}</p>` : ''}</div>`);
+      ${it.passive ? `<li><span class="n"></span><b>Passive</b><p>${passive}</p>${gaps ? `<p class="note">? is a number the item data leaves out.${it.wiki ? ` <a href="${esc(it.wiki)}" target="_blank" rel="noopener">The wiki has it</a>.` : ''}</p>` : ''}</li>` : ''}
+      ${it.abilities.map((a, i) => `<li><span class="n">${i + 1}</span><b>${esc(a.n)}</b><p>${esc(a.d)}</p></li>`).join('')}</ol></div>`);
   }
 
   if (it.cat === 'resource' && !it.drops?.length) {
@@ -558,118 +586,120 @@ function renderDetail(it) {
 }
 
 // prices arrive after the page renders; `view` guards against filling a page the user already left
+// a part's price chip; the "Better as ducats" badge goes first so the platinum figures line up on the right
+const ppHTML = (price, ratio) => `${ratio >= 10 ? '<span class="badge" title="10+ ducats per platinum">Better as ducats</span>' : ''}<span class="pv">${esc(price)}</span>`;
+const cap1 = s => s[0].toUpperCase() + s.slice(1);
 async function fillPrices(it, view) {
   const needs48 = it.prime || it.cat === 'relic';
   const [p48, orders] = await Promise.all([needs48 ? load48() : Promise.resolve(new Map()), it.m ? loadOrders(it.m) : Promise.resolve(null)]);
   if (view !== state.view) return;
   const root = $('#detail');
 
+  // the parts list and the relic's reward board: daily averages, marked ≈
   root.querySelectorAll('[data-p48]').forEach(el => {
     const p = p48.get(el.dataset.p48);
     if (!p) { el.innerHTML = el.closest('.hs-score') ? '<span class="none">no price</span>' : ''; return; }
-    if (el.classList.contains('pp')) {
-      const ratio = el.dataset.ducats / p.p;
-      el.innerHTML = `<span title="Estimate from warframe.market daily price data">≈${plat(p.p)}</span>${ratio >= 10 ? ' <span class="badge" title="10 or more ducats per platinum: worth more at a Ducat Kiosk">Better as ducats</span>' : ''}`;
-    } else if (el.closest('.hs-score')) el.innerHTML = unitize('≈' + plat(p.p));
+    if (el.classList.contains('pp')) el.innerHTML = ppHTML(`≈${plat(p.p)}`, el.dataset.ducats / p.p);
+    else if (el.closest('.hs-score')) el.innerHTML = unitize('≈' + plat(p.p));
     else el.textContent = plat(p.p);
   });
+  // spelled out once under the parts, because the badge's tooltip never shows on a phone
+  const ducatNote = () => {
+    const card = root.querySelector('.part .badge')?.closest('.card');
+    if (card && !card.querySelector('.ducat-note')) card.insertAdjacentHTML('beforeend', '<p class="note ducat-note">“Better as ducats”: 10+ ducats per platinum.</p>');
+  };
+  ducatNote();
 
+  const box = root.querySelector('#price');
+  if (!box) return;
   const online = o => o.s === 'ingame' || o.s === 'online';
   const tradeParts = (it.parts || []).filter(p => p.m);
+  const isSet = !!(it.prime && it.m && tradeParts.length);
   const median = it.m && p48.get(it.m);
-  let setSell = null, stale = false;
+  const cells = [], notes = [];
+  const cell = (k, v) => cells.push(`<div><dt>${cap1(k)}</dt><dd>${v}</dd></div>`);
+  const render = extra => {
+    const all = [...notes, ...(extra ? [extra] : [])];
+    // the one place on the page that gives the price date
+    if (cells.some(c => c.includes('≈'))) all.push(`warframe.market daily averages${priceDay ? `, ${fmtDay(priceDay)}` : ''}.`);
+    box.innerHTML = `${cells.length ? `<dl class="answer-grid">${cells.join('')}</dl>` : ''}${all.length ? `<p class="answer-note">${all.join(' ')}</p>` : ''}`;
+  };
 
-  const body = root.querySelector('#price-card .price-body');
-  if (body) {
-    const rows = [];
+  // live orders where the site can reach warframe.market (not the hosted site); the daily average otherwise
+  let setSell = null, crossed = false;
+  if (orders && !orders.missing) {
     const ranked = ['mod', 'arcane'].includes(it.cat) && it.mod?.rank;
-    const groups = ranked ? [['Unranked', o => !o.r], [`Rank ${it.mod.rank}`, o => o.r === it.mod.rank]] : [['', () => true]];
-    if (orders && !orders.missing) {
-      for (const [label, f] of groups) {
-        const sell = orders.sell.filter(o => online(o) && f(o)).map(o => o.p);
-        const buy = orders.buy.filter(o => online(o) && f(o)).map(o => o.p);
-        if (!sell.length && !buy.length) continue;
-        if (!label && sell.length) setSell = Math.min(...sell);
-        rows.push(`<div class="price-row">${label ? `<span class="price-label">${esc(label)}</span>` : ''}
-          <div><dt>Cheapest seller online</dt><dd>${sell.length ? unitize(plat(Math.min(...sell))) : '<span class="none">None online</span>'}</dd></div>
-          <div><dt>Best buy offer</dt><dd>${buy.length ? unitize(plat(Math.max(...buy))) : '<span class="none">No offers</span>'}</dd></div></div>`);
-        if (sell.length && buy.length && Math.max(...buy) > Math.min(...sell)) {
-          if (!label) stale = true;
-          rows.push('<p class="note" style="margin-top:4px">The best buy offer is above the cheapest sell offer. One of those listings is probably out of date: check warframe.market before you trade.</p>');
-        }
-      }
+    const groups = ranked ? [['unranked · ', o => !o.r], [`rank ${it.mod.rank} · `, o => o.r === it.mod.rank]] : [['', () => true]];
+    for (const [label, f] of groups) {
+      const sell = orders.sell.filter(o => online(o) && f(o)).map(o => o.p);
+      const buy = orders.buy.filter(o => online(o) && f(o)).map(o => o.p);
+      if (!sell.length && !buy.length) continue;
+      if (!label && sell.length) setSell = Math.min(...sell);
+      cell(`${label}${isSet ? 'set · ' : ''}cheapest seller online`, sell.length ? unitize(plat(Math.min(...sell))) : '<span class="none">None online</span>');
+      cell(`${label}best buy offer`, buy.length ? unitize(plat(Math.max(...buy))) : '<span class="none">No offers</span>');
+      if (sell.length && buy.length && Math.max(...buy) > Math.min(...sell)) crossed = true;
     }
-    // no live orders (the hosted site can't reach warframe.market's order book): show the daily average instead
-    if (!orders && median) {
-      rows.push(`<div class="price-row"><div><dt>Daily average${priceDay ? ` · ${fmtDay(priceDay)}` : ''}</dt><dd>${unitize('≈' + plat(median.p))}</dd></div></div>`);
-    }
-    if (!orders && it.m) rows.push(`<p class="note" style="margin-top:4px">Live seller prices aren’t available on Framedex. <a href="${marketURL(it.m)}" target="_blank" rel="noopener">warframe.market</a> has the current listings.</p>`);
-    // spelled out on the page, because tooltips never show on a phone
-    if (it.prime && tradeParts.length) rows.push(`<p class="note">${orders ? 'Part prices in the list above are the cheapest seller online now; ≈ marks a daily average.' : `Part prices in the list above are warframe.market daily averages${priceDay ? ` from ${fmtDay(priceDay)}` : ''}.`} “Better as ducats” means a part gets 10 or more ducats for each platinum it sells for. Trade it in at a relay’s Ducat Kiosk and spend the ducats at Baro Ki’Teer.</p>`);
-    // the vaulted route sentence: the clause depends on what price data exists
-    const clauseEl = root.querySelector('[data-set-clause]');
-    if (clauseEl) clauseEl.innerHTML = setSell != null ? `: sellers online start at <b>${plat(setSell)}</b> for the set`
-      : median ? `: the set’s daily average price is about <b>${plat(median.p)}</b>` : ': check warframe.market for the set price';
-    body.innerHTML = rows.length ? rows.join('') : `<p class="muted" style="margin:0">No current orders found. <a href="${marketURL(it.m || '')}" target="_blank" rel="noopener">Check warframe.market</a>.</p>`;
+    if (crossed) notes.push('Best buy is above cheapest sell, so one listing is probably stale. Check warframe.market before you trade.');
+  } else if (median) cell(isSet ? 'set' : it.cat === 'relic' ? 'relic' : 'daily average', unitize('≈' + plat(median.p)));
+
+  // relic: average platinum per opening, at Intact and Radiant
+  if (it.rewards?.some(r => r.m && p48.has(r.m))) {
+    const ev = key => it.rewards.reduce((t, r) => t + ((r[key] ?? r.ch) / 100) * (p48.get(r.m)?.p ?? 0), 0);
+    const intact = ev('ch'), radiant = ev('chR'), gain = radiant - intact;
+    cell('average value · Intact', unitize('≈' + plat(intact)));
+    cell('average value · Radiant', unitize('≈' + plat(radiant)));
+    const o = openFor(openFissures(), it.tier), k = o.own.length + o.omnia.length;
+    const where = [o.own.length && `${o.own.length} ${esc(it.tier)}`, o.omnia.length && `${o.omnia.length} Omnia`].filter(Boolean).join(' and ');
+    notes.push(`Radiant ${gain >= 0.5 ? `adds about ${plat(gain)} per opening` : 'barely changes the value'}.${k && !it.vaulted ? ` Open now in ${where} ${k === 1 ? 'fissure' : 'fissures'}: <a href="#/farm">see what to run</a>.` : ''}`);
   }
 
-  // the verdict under the name: waits until every part has a live price, then answers once
-  const v = root.querySelector('#verdict');
-  if (v && tradeParts.length) {
+  // set or parts: waits until every part has a price, then answers once
+  if (isSet) {
     const n = tradeParts.length;
     const trades = k => `${k} ${k === 1 ? 'trade' : 'trades'}`;
     const live = new Map();
-    if (liveOrders) v.textContent = `Checking live prices (0 of ${n} parts)…`;
     // one part at a time, to stay gentle on warframe.market (skipped when live prices are off)
     for (const [k, p] of liveOrders ? tradeParts.entries() : []) {
+      render(`Checking live prices (${k} of ${n} parts)…`);
       const o = await loadOrders(p.m);
       if (view !== state.view) return;
       const sells = (o?.sell || []).filter(online).map(x => x.p);
       if (sells.length) {
         live.set(p.m, Math.min(...sells));
         const chip = root.querySelector(`.pp[data-p48="${CSS.escape(p.m)}"]`);
-        if (chip) {
-          const ratio = chip.dataset.ducats / live.get(p.m);
-          chip.innerHTML = `<span>${plat(live.get(p.m))}</span>${ratio >= 10 ? ' <span class="badge">Better as ducats</span>' : ''}`;
-        }
+        if (chip) { chip.innerHTML = ppHTML(plat(live.get(p.m)), chip.dataset.ducats / live.get(p.m)); ducatNote(); }
       }
-      v.textContent = `Checking live prices (${k + 1} of ${n} parts)…`;
       if (!liveOrders) break;
       if (k < n - 1) await new Promise(r => setTimeout(r, 350));
     }
     if (setSell != null && live.size === n) {
       const sum = tradeParts.reduce((t, p) => t + live.get(p.m) * (p.qty || 1), 0);
-      const diff = Math.round(setSell - sum);
-      const buy = stale ? 'Probably buy' : 'Buy';
-      v.innerHTML = (Math.abs(diff) < 3
-        ? `<b>About the same:</b> the set is ${plat(setSell)} in one trade, and the parts come to ${plat(sum)} over ${trades(n)}.`
-        : diff < 0 ? `<b>${buy} the set:</b> ${plat(setSell)} in one trade, against ${plat(sum)} for the parts over ${trades(n)}.`
-        : `<b>${buy} the parts:</b> ${plat(sum)} over ${trades(n)}, against ${plat(setSell)} for the set in one trade.`)
-        + (stale ? ' One set listing looks out of date. Check warframe.market first.' : '');
+      const diff = Math.round(setSell - sum), buy = crossed ? 'Probably buy' : 'Buy';
+      cell(`parts · cheapest sellers · ${trades(n)}`, unitize(plat(sum)));
+      notes.unshift(Math.abs(diff) < 3 ? '<b>About the same</b> either way.'
+        : diff < 0 ? `<b>${buy} the set</b>, about ${plat(-diff)} less than the parts.`
+        : `<b>${buy} the parts</b>, about ${plat(diff)} less than the set.`);
     } else if (median && tradeParts.every(p => p48.has(p.m))) {
       const sum = tradeParts.reduce((t, p) => t + p48.get(p.m).p * (p.qty || 1), 0);
       const diff = Math.round(median.p - sum);
-      const when = priceDay ? ` from ${fmtDay(priceDay)}` : '';
-      const note = !orders || !liveOrders ? `These are warframe.market daily averages${when}.`
-        : `These are daily averages${when}, because ${setSell == null ? 'nobody is selling the set online right now' : 'a part has no seller online right now'}.`;
-      v.innerHTML = `${Math.abs(diff) < 3 ? '<b>Usually about the same:</b>' : diff < 0 ? '<b>The set is usually cheaper:</b>' : '<b>The parts are usually cheaper:</b>'} set ≈${plat(median.p)}, parts ≈${plat(sum)} over ${trades(n)}. ${note}`;
-    } else v.remove();
+      // live set orders are up, but a comparison needs every part: fall back to daily averages for both
+      if (orders && !orders.missing) cell('set · daily average', unitize('≈' + plat(median.p)));
+      cell(`parts · ${trades(n)}`, unitize('≈' + plat(sum)));
+      const why = orders && !orders.missing && liveOrders ? (setSell == null ? ' No one is selling the set online.' : ' A part has no seller online.') : '';
+      notes.unshift((Math.abs(diff) < 3 ? '<b>Usually about the same</b> either way.'
+        : diff < 0 ? `<b>The set is usually cheaper</b>, by about ${plat(-diff)}.`
+        : `<b>The parts are usually cheaper</b>, by about ${plat(diff)}.`) + why);
+    }
   }
 
-  // relic: expected value per opening at Intact and Radiant
-  const rv = root.querySelector('#relic-value');
-  if (rv && it.rewards?.length) {
-    const ev = key => it.rewards.reduce((t, r) => t + ((r[key] ?? r.ch) / 100) * (p48.get(r.m)?.p ?? 0), 0);
-    const known = it.rewards.filter(r => r.m && p48.has(r.m)).length;
-    if (!known) { rv.innerHTML = ''; return; }
-    const intact = ev('ch'), radiant = ev('chR'), gain = radiant - intact;
-    const o = openFor(openFissures(), it.tier), k = o.own.length + o.omnia.length;
-    const where = [o.own.length && `${o.own.length} ${esc(it.tier)}`, o.omnia.length && `${o.omnia.length} Omnia`].filter(Boolean).join(' and ');
-    rv.innerHTML = `<dl class="value-grid">
-      <div><dt>Average value · Intact</dt><dd>${unitize('≈' + plat(intact))}</dd></div>
-      <div><dt>Average value · Radiant</dt><dd>${unitize('≈' + plat(radiant))}</dd></div></dl>
-      <p class="note">Refining to Radiant (100 Void Traces) ${gain >= 0.5 ? `adds about ${plat(gain)} per opening` : 'barely changes the value'}.${k && !it.vaulted ? ` You can open it in ${where} ${k === 1 ? 'fissure' : 'fissures'} now. <a href="#/farm">See what to run</a>.` : ''}</p>`;
+  if (!cells.length) {
+    // nothing to show: the warframe.market button below the header has the listings
+    const ans = box.parentElement;
+    box.remove();
+    if (!ans.children.length) ans.remove();
+    return;
   }
+  render();
 }
 
 function dmgHTML(dmg) {
@@ -704,12 +734,28 @@ function showDetail(html, title) {
   $('#copy-link')?.addEventListener('click', e => {
     const b = e.currentTarget;
     navigator.clipboard?.writeText(location.href).then(() => {
-      b.classList.add('done'); b.innerHTML = `${icon('check')} <span>Link copied</span>`;
-      setTimeout(() => { b.classList.remove('done'); b.innerHTML = `${icon('link')} <span>Copy link</span>`; }, 1600);
+      b.classList.add('done'); b.innerHTML = `${icon('check')} <span class="lbl-l">Link copied</span>`;
+      setTimeout(() => { b.classList.remove('done'); b.innerHTML = `${icon('link')} <span class="lbl-l">Copy link</span>`; }, 1600);
     });
   });
 }
-const closeLink = `<a class="detail-close" href="#/"><span class="d">${icon('close')} Close</span><span class="m">${icon('back')} All items</span></a>`;
+// Close (and Esc) return to the list the page was opened from; a location page opened from an item goes back to it
+const listHref = () => (state.q ? `#/?q=${encodeURIComponent(state.q)}` : '#/');
+const closeLink = from => (from
+  ? `<a class="detail-close" href="#/i/${esc(from.id)}">${icon('back')} ${esc(from.n)}</a>`
+  : `<a class="detail-close" data-list href="${esc(listHref())}"><span class="d">${icon('close')} Close</span><span class="m">${icon('back')} <span class="list-name">${state.q ? 'Results' : 'All items'}</span></span></a>`);
+// typing a new search while a page is open (desktop): Close and the phone title bar lead to the new results
+function syncListLinks() {
+  document.querySelectorAll('[data-list]').forEach(a => { a.href = listHref(); a.querySelector('.list-name')?.replaceChildren(state.q ? 'Results' : 'All items'); });
+}
+// bring a marked row into view: the side panel scrolls on desktop, the page on a phone
+function scrollToHit(hit) {
+  requestAnimationFrame(() => {
+    const side = $('#side');
+    if (getComputedStyle(side).overflowY !== 'visible' && side.scrollHeight > side.clientHeight + 4) side.scrollTop = hit.offsetTop - 80;
+    else window.scrollTo(0, hit.getBoundingClientRect().top + window.scrollY - topStuck() - 52);
+  });
+}
 
 // ---------- location pages ----------
 function fissureAt(base) {
@@ -719,12 +765,12 @@ function fissureAt(base) {
   const node = `${m[2].trim()} (${m[1].trim()})`;
   return (ws?.fissures || []).find(f => !f.expired && new Date(f.expiry) > Date.now() && f.node === node) || null;
 }
-async function renderLocation(slug, view) {
-  showDetail(`<div class="card">${closeLink}<p class="muted">Loading drops…</p></div>`, 'Framedex');
+async function renderLocation(slug, view, from) {
+  showDetail(`<div class="card">${closeLink(from)}<p class="muted">Loading drops…</p></div>`, 'Framedex');
   let L;
   try { L = (await loadLocations())[slug]; } catch { L = null; }
   if (view !== state.view) return;
-  if (!L) { showDetail(`<div class="card">${closeLink}<h2>Location not found</h2><p class="muted" style="margin:0">That location isn’t in the drop data. Try searching for it instead.</p></div>`, 'Framedex'); return; }
+  if (!L) { showDetail(`<div class="card">${closeLink(from)}<h2>Location not found</h2><p class="muted" style="margin:0">Not in the drop data. Try searching for it.</p></div>`, 'Framedex'); return; }
   const mission = /\//.test(L.n);
   const fis = fissureAt(L.n);
   const groups = new Map(), seen = new Set();
@@ -740,22 +786,26 @@ async function renderLocation(slug, view) {
   const endless = /\((?!Mobile Defense)[^)]*(Survival|Defense|Excavation|Interception|Disruption|Defection|Salvage|Flood|Cascade|Armageddon|Alchemy)/.test(L.n);
   const ids = new Set(L.e.map(e => e[0]));
   // locations use violet: cyan is reserved for "live"
-  const html = [`<div class="card marquee" style="--hue:var(--violet)">${closeLink}
+  const html = [`<div class="card marquee" style="--hue:var(--violet)">${closeLink(from)}
     <div class="hero">${`<span class="thumb lg glyph">${icon('pin')}</span>`}<div><h2>${esc(L.n)}</h2>
-    <div class="sub">${mission ? 'Mission' : 'Enemy or activity'} · ${fmt(seen.size)} ${seen.size === 1 ? 'drop' : 'drops'} from ${fmt(ids.size)} ${ids.size === 1 ? 'item' : 'items'}</div>
-    ${fis ? `<div class="tags"><a class="badge live" href="#/farm">${icon('bolt')}${esc(fis.tier)} fissure here now${fis.isHard ? ' · Steel Path' : ''}</a></div>` : ''}</div></div>
-    ${groups.size > 1 && endless ? '<p class="desc">Rewards cycle A, A, B, C, then repeat.</p>' : ''}</div>`];
+    <div class="sub">${mission ? 'Mission' : 'Enemy or activity'} · ${fmt(seen.size)} ${seen.size === 1 ? 'drop' : 'drops'} from ${fmt(ids.size)} ${ids.size === 1 ? 'item' : 'items'}${groups.size > 1 && endless ? ' · rotations A, A, B, C' : ''}</div>
+    ${fis ? `<div class="tags"><a class="badge live" href="#/farm">${icon('bolt')}${esc(fis.tier)} fissure here now${fis.isHard ? ' · Steel Path' : ''}</a></div>` : ''}</div></div></div>`];
   for (const [rot, list] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))) {
+    // a rarity every row shares says nothing; it's shown only where it tells drops apart
+    const mixed = new Set(list.map(e => e[3])).size > 1;
     html.push(`<div class="card"><h2>${rot ? `Rotation ${esc(rot)}` : 'Drops'} <small>${list.length} ${list.length === 1 ? 'drop' : 'drops'}</small></h2><ul class="drops flat">
-      ${list.map(([id, label, ch, r]) => { const it = state.byId.get(id); return `<li><span class="loc">${it ? `<a href="#/i/${esc(id)}">${esc(label)}</a>` : esc(label)}${r ? ` <span class="r-${esc(r)} rar">${esc(r)}</span>` : ''}</span><span class="ch"><b>${ch}%</b></span></li>`; }).join('')}
+      ${list.map(([id, label, ch, r]) => { const it = state.byId.get(id); return `<li${from && id === from.id ? ' class="hit"' : ''}><span class="loc">${it ? `<a href="#/i/${esc(id)}">${esc(label)}</a>` : esc(label)}${r && mixed ? ` <span class="r-${esc(r)} rar">${esc(r)}</span>` : ''}</span><span class="ch"><b>${ch}%</b></span></li>`; }).join('')}
     </ul></div>`);
   }
   showDetail(html.join(''), `${L.n} · Framedex`);
+  // opened from an item: its drop here is marked and brought into view
+  const hit = $('#detail li.hit');
+  if (hit) scrollToHit(hit);
 }
 
 // ---------- farm now ----------
 async function renderFarm(view) {
-  showDetail(`<div class="card">${closeLink}<h2 class="page-title">Farm now</h2><p class="muted">Loading live missions and prices…</p></div>`, 'Farm now · Framedex');
+  showDetail(`<div class="card">${closeLink()}<h2 class="page-title">Farm now</h2><p class="muted">Loading live missions and prices…</p></div>`, 'Farm now · Framedex');
   const p48 = await load48();
   if (!ws) await liveReady;
   if (view !== state.view) return;
@@ -763,19 +813,14 @@ async function renderFarm(view) {
   const relics = state.items.filter(i => i.cat === 'relic' && !i.vaulted && i.rewards?.length);
   const value = r => r.rewards.reduce((t, x) => t + (x.ch / 100) * (p48.get(x.m)?.p ?? 0), 0);
   // fallback ranking when prices fail: ducats of the matching prime part ("X Chassis Blueprint" reward ↔ "X Chassis" part)
-  const base = s => norm(s).replace(/ blueprint$/, '');
   const ducatValue = r => r.rewards.reduce((t, x) => {
-    const part = x.id && state.byId.get(x.id)?.parts?.find(p => base(p.n) === base(x.n));
+    const part = x.id && state.byId.get(x.id)?.parts?.find(p => partBase(p.n) === partBase(x.n));
     return t + (x.ch / 100) * (part?.ducats || 0);
   }, 0);
   const havePrices = p48.size > 0;
 
-  const html = [`<div class="card marquee" style="--hue:var(--violet)">${closeLink}<h2 class="page-title">Farm now</h2>
-    <p class="sub" style="margin:6px 0 0;max-width:62ch">The best relics to open in each fissure tier that’s up now. ${havePrices
-      ? `Scores are the average platinum per Intact opening, from warframe.market’s daily prices${priceDay ? ` of ${fmtDay(priceDay)}` : ''}.`
-      : 'Trade prices didn’t load, so scores are the average ducats per Intact opening instead.'}</p></div>`];
-
-  // per open tier: its relics ranked by value, and its fissures (closing soonest first); Omnia fissures take any relic
+  // per open tier: its relics ranked by value, and its fissures (closing soonest first); Omnia fissures take any relic.
+  // Tiers keep the game's order (Lith to Omnia), so each one is where it was on the last visit
   const score = v => (havePrices ? `≈${plat(v)}` : `≈${Math.round(v)}d`);
   const topReward = r => [...r.rewards].sort((a, b) => (p48.get(b.m)?.p ?? 0) - (p48.get(a.m)?.p ?? 0))[0];
   const ranked = relics.map(r => ({ r, v: havePrices ? value(r) : ducatValue(r) })).sort((a, b) => b.v - a.v);
@@ -787,7 +832,15 @@ async function renderFarm(view) {
     // the fissure to recommend: a normal one with the most time left, else Steel Path
     const runIn = [...t.normal].sort((a, b) => new Date(b.expiry) - new Date(a.expiry))[0] || [...t.hard].sort((a, b) => new Date(b.expiry) - new Date(a.expiry))[0];
     return { tier, t, list, best, runIn };
-  }).filter(Boolean).sort((a, b) => (b.best[0]?.v ?? -1) - (a.best[0]?.v ?? -1));
+  }).filter(Boolean);
+
+  // a jump row: every open tier and how many fissures it has, one tap from its board
+  const jump = tierRows.length > 1 ? `<nav class="jump" aria-label="Fissure tiers">${tierRows.map(({ tier, list }) =>
+    `<button type="button" data-jump="${esc(tier)}"><span class="hue" style="--hue:${TIER_HUE[tier]}"></span>${esc(tier)} <b>${list.length}</b></button>`).join('')}</nav>` : '';
+  const html = [`<div class="card marquee" style="--hue:var(--violet)">${closeLink()}<h2 class="page-title">Farm now</h2>
+    <p class="sub" style="margin:8px 0 0;max-width:62ch">${havePrices
+      ? `Scores are average platinum per Intact opening, from warframe.market daily prices${priceDay ? ` of ${fmtDay(priceDay)}` : ''}.`
+      : 'Prices didn’t load, so scores are average ducats per Intact opening.'}</p>${jump}</div>`];
 
   // the answer first: the three best relics you can open right now, and where (its own tier's fissure before an Omnia one)
   const seenRelic = new Set();
@@ -795,48 +848,51 @@ async function renderFarm(view) {
     .sort((a, b) => b.v - a.v || (a.x.tier === 'Omnia') - (b.x.tier === 'Omnia'))
     .filter(({ r }) => !seenRelic.has(r.id) && seenRelic.add(r.id)).slice(0, 3);
   if (lead.length) {
-    html.push(`<div class="card"><h2>Best relics to open now <small>with a fissure open</small></h2>${hiscore(lead.map(({ r, v, x }) => ({
+    html.push(`<div class="card"><h2>Best relics right now</h2>${hiscore(lead.map(({ r, v, x }) => ({
       tag: r.tier, tier: r.tier, name: `<a href="#/i/${esc(r.id)}">${esc(r.n)}</a>`,
       sub: [x.tier === 'Omnia' ? 'Omnia fissure' : '', fisMission(x.runIn), fisWhere(x.runIn), x.runIn.isHard ? 'Steel Path' : '', `${cd(x.runIn.expiry)} left`].filter(Boolean).join(' · '), score: score(v),
     })), 'ranked')}</div>`);
   } else {
     // no fissure to open a relic in (none open, or the game data is old): still answer with the best relics by value
-    const why = !ws ? 'Live game data isn’t loading, so open fissures can’t be shown.'
-      : wsStale() ? `The game data was last updated ${ago(wsAge())}, so open fissures can’t be shown until it catches up.`
+    const why = !ws ? 'Live game data didn’t load.'
+      : wsStale() ? `Game data is from ${ago(wsAge())}, so fissures are hidden until it updates.`
       : 'No fissures are open right now.';
     const boards = ['Lith', 'Meso', 'Neo', 'Axi'].map(tier => {
       const rows = ranked.filter(({ r }) => r.tier === tier).slice(0, 3);
       return rows.length ? `<div class="label"><span class="hue" style="--hue:${TIER_HUE[tier]}"></span>${tier}</div>${hiscore(rows.map(({ r, v }) => ({ tag: tier, tier, name: `<a href="#/i/${esc(r.id)}">${esc(r.n)}</a>`, sub: `best: ${esc(topReward(r).n)}`, score: score(v) })), 'ranked notag')}` : '';
     }).join('');
     html.push(`<div class="card"><h2>High scores <small>best unvaulted relics by tier</small></h2>
-      <p class="note" style="margin-top:0">${why} Open one of these in a fissure of its tier, or in any Omnia fissure.</p>${boards}</div>`);
+      <p class="note" style="margin-top:0">${why}</p>${boards}</div>`);
   }
 
-  // the wishlist card is always here, so "Farm my wishlist" never lands on nothing
+  // the wishlist card is always on the page, so "Farm my wishlist" never lands on nothing;
+  // with nothing to farm it waits at the bottom instead of pushing the tier boards down
   const wishRows = wishFarmRows(tiers);
   const vaultedWish = [...wish].map(id => state.byId.get(id)).filter(it => it?.vaulted);
-  html.push(`<div class="card"><h2>For your wishlist <small>parts you can farm now</small></h2>
+  const wishCard = `<div class="card"><h2>For your wishlist <small>parts you can farm now</small></h2>
     ${wishRows.length ? hiscore(wishRows) : wish.size
-      ? `<p class="muted" style="margin:0">Nothing on your wishlist drops from an open fissure at the moment.${vaultedWish.length ? ` ${(() => {
+      ? `<p class="muted" style="margin:0">Nothing on your wishlist has a fissure open.${vaultedWish.length ? ` ${(() => {
         const names = vaultedWish.slice(0, 3).map(it => `<a href="#/i/${esc(it.id)}">${esc(it.n)}</a>`), extra = vaultedWish.length - 3;
         return extra > 0 ? `${names.join(', ')} and ${extra} more` : andList(names);
-      })()} ${vaultedWish.length === 1 ? 'is' : 'are'} vaulted. Trade for ${vaultedWish.length === 1 ? 'it' : 'them'} instead.` : ''}</p>`
-      : '<p class="muted" style="margin:0">Add items to your wishlist and the parts you can farm show up here.</p>'}</div>`);
+      })()} ${vaultedWish.length === 1 ? 'is' : 'are'} vaulted: trade for ${vaultedWish.length === 1 ? 'it' : 'them'}.` : ''}</p>`
+      : '<p class="muted" style="margin:0">Your wishlist is empty.</p>'}</div>`;
+  if (wishRows.length) html.push(wishCard);
 
   // each tier: top three relics and the next three fissures, the rest behind "show more"
   const more = (rows, cls, n) => (rows.length > 3 ? `<details class="more-list"><summary>${rows.length - 3} more ${rows.length - 3 === 1 ? n.replace(/s$/, '') : n}</summary>${hiscore(rows.slice(3), cls)}</details>` : '');
-  for (const { tier, t, list, best } of tierRows) {
+  const boards = tierRows.map(({ tier, t, list, best }) => {
     const counts = [t.normal.length && `${t.normal.length} normal`, t.hard.length && `${t.hard.length} Steel Path`, t.storm.length && `${t.storm.length} Void Storm`].filter(Boolean).join(' · ');
     // Omnia boards mix tiers, so their rows keep the tier tag
     const cls = tier === 'Omnia' ? '' : 'notag';
     const relicRows = best.slice(0, 8).map(({ r, v }) => ({ tag: r.tier, tier: r.tier, name: `<a href="#/i/${esc(r.id)}">${esc(r.n)}</a>`, sub: `best: ${esc(topReward(r).n)}`, score: score(v) }));
     const fisRows = list.map(fisRow);
-    html.push(`<div class="card"><h2><span><span class="hue" style="--hue:${TIER_HUE[tier]}"></span>${esc(tier)} fissures</span> <small>${counts}</small></h2>
-      ${tier === 'Omnia' ? '<p class="note" style="margin-top:0">Omnia fissures take a relic of any tier.</p>' : ''}
-      ${relicRows.length ? `<div class="label"${tier === 'Omnia' ? '' : ' style="margin-top:0"'}>High scores · best relics to open</div>${hiscore(relicRows.slice(0, 3), `ranked ${cls}`)}${more(relicRows, cls, 'relics')}`
+    return `<div class="card" data-tier="${esc(tier)}" tabindex="-1"><h2><span><span class="hue" style="--hue:${TIER_HUE[tier]}"></span>${esc(tier)} fissures</span> <small>${counts}</small></h2>
+      ${relicRows.length ? `<div class="label" style="margin-top:0">High scores</div>${hiscore(relicRows.slice(0, 3), `ranked ${cls}`)}${more(relicRows, cls, 'relics')}`
         : (tier === 'Requiem' ? '' : `<p class="note" style="margin-top:0">No unvaulted ${esc(tier)} relics in the data.</p>`)}
-      <div class="label">Open now · closing soonest first</div>${hiscore(fisRows.slice(0, 3), 'notag')}${more(fisRows, 'notag', 'fissures')}</div>`);
-  }
+      <div class="label">Open now</div>${hiscore(fisRows.slice(0, 3), 'notag')}${more(fisRows, 'notag', 'fissures')}</div>`;
+  });
+  if (boards.length) html.push(`<div class="farm-grid">${boards.join('')}</div>`);
+  if (!wishRows.length) html.push(wishCard);
 
   const inv = uniqueInvasions(ws?.invasions);
   if (inv.length) html.push(`<div class="card"><h2>Invasions <small>${inv.length} active</small></h2><ul class="list">${inv.map(i => {
@@ -879,7 +935,7 @@ function wishFarmRows(tiers) {
 
 function wishButton(it) {
   const on = wish.has(it.id);
-  return `<button class="btn ${on ? 'on' : 'primary'}" type="button" data-wish="${esc(it.id)}" aria-pressed="${on}">${icon('heart')} <span>${on ? 'On your wishlist' : 'Add to wishlist'}</span></button>`;
+  return `<button class="btn ${on ? 'on' : 'primary'}" type="button" data-wish="${esc(it.id)}" aria-pressed="${on}">${icon('heart')} <span class="lbl-l">${on ? 'On your wishlist' : 'Add to wishlist'}</span><span class="lbl-s">${on ? 'Saved' : 'Wishlist'}</span></button>`;
 }
 // a short-lived message at the bottom of the screen, with an optional action (e.g. Undo)
 let toastTimer = null;
@@ -920,7 +976,7 @@ async function renderClan(view) {
       ${removable ? `<button class="icon-btn" type="button" data-unwish="${esc(id)}" aria-label="Remove ${esc(it.n)} from wishlist">${icon('close')}</button>` : '<span></span>'}</li>`;
   }).join('')}</ul>` : '';
 
-  const html = [`<div class="card marquee" style="--hue:var(--violet)">${closeLink}
+  const html = [`<div class="card marquee" style="--hue:var(--violet)">${closeLink()}
     <div class="hero"><img class="thumb lg clan-mark" src="mark.svg" alt=""><div><h2>${esc(clan.name || 'Planarcadia')}</h2>
     <div class="sub">${esc(clan.tagline || 'Warframe clan · Framedex is our lookup tool')}</div></div></div></div>`];
   // the owner fills these in public/clan.json; until then the gaps are marked, not hidden
@@ -935,7 +991,7 @@ async function renderClan(view) {
   }
   const mine = [...wish].filter(id => state.byId.has(id));
   html.push(`<div class="card"><h2>Your wishlist <small>${mine.length} ${mine.length === 1 ? 'item' : 'items'} · saved on this device</small></h2>
-    ${mine.length ? listHTML(mine, true) : '<p class="muted" style="margin:0">Nothing here yet. Open any item and press “Add to wishlist”. Farm now will then show which of their relics you can open right now.</p>'}
+    ${mine.length ? listHTML(mine, true) : '<p class="muted" style="margin:0">Empty. Press “Add to wishlist” on any item, and Farm now shows which of its relics you can open.</p>'}
     ${mine.length ? `<div class="actions"><button class="btn primary" type="button" id="wish-share">${icon('share')} <span>Copy link for the clan</span></button><a class="btn" href="#/farm">${icon('bolt')} Farm my wishlist</a></div>` : ''}</div>`);
   showDetail(html.join(''), `${clan.name || 'Planarcadia'} clan · Framedex`);
 
@@ -961,8 +1017,12 @@ function route() {
   const farm = h === '#/farm';
   const clan = /^#\/clan(\?|$)/.test(h);
   const page = item || loc || farm || clan;
+  // the item page this one was opened from, so a location page can lead back to it
+  const prevItem = state.current && state.byId.get(state.current);
   state.current = item ? item.id : loc ? 'loc:' + loc : farm ? 'farm' : clan ? 'clan' : null;
   document.body.classList.toggle('item', !!page);
+  // Farm now takes the whole width on desktop: its boards are the page, the item list isn't needed beside them
+  document.body.classList.toggle('farm', !!farm);
   document.body.classList.toggle('live', !page && h === '#/live');
   document.querySelectorAll('.nav a').forEach(a => a.setAttribute('aria-current', h.split('?')[0] === a.getAttribute('href') ? 'page' : 'false'));
   document.querySelectorAll('.row[aria-current]').forEach(r => r.removeAttribute('aria-current'));
@@ -975,15 +1035,11 @@ function route() {
     if (hit) {
       hit.classList.add('hit');
       hit.querySelector('details')?.setAttribute('open', '');
-      // desktop: scroll only the side panel; phone: scroll the page, the sticky title keeps the item name in view
-      requestAnimationFrame(() => {
-        const side = $('#side');
-        if (getComputedStyle(side).overflowY !== 'visible' && side.scrollHeight > side.clientHeight + 4) side.scrollTop = hit.offsetTop - 80;
-        else window.scrollTo(0, hit.getBoundingClientRect().top + window.scrollY - topStuck() - 52);
-      });
+      // on a phone the sticky title keeps the item name in view
+      scrollToHit(hit);
     }
   }
-  else if (loc) renderLocation(loc, state.view);
+  else if (loc) renderLocation(loc, state.view, prevItem || null);
   else if (farm) renderFarm(state.view);
   else if (clan) renderClan(state.view);
   else {
@@ -997,7 +1053,8 @@ function route() {
     if (q != null && q !== state.q) { $('#q').value = q; state.q = q; if (state.items.length) applyFilters(); }
     else if (h === '#/' || !h) syncSearchURL();
   }
-  if (page && phone() && !part) window.scrollTo(0, 0);
+  // phones, and Farm now on desktop, scroll the page itself: start each page at its top
+  if (page && (phone() || farm) && !part) window.scrollTo(0, 0);
 }
 // keep the home link in step with the search box (no history entry per keystroke)
 function syncSearchURL() {
@@ -1010,7 +1067,7 @@ function syncSearchURL() {
 let liveResolve; const liveReady = new Promise(r => (liveResolve = r));
 function liveSkeleton() {
   $('#live').innerHTML = `<div class="live-title"><h2>Now in Warframe</h2><span>PC · your local time</span></div>` +
-    [3, 6, 4].map(n => `<div class="card skel">${Array.from({ length: n }, () => '<i style="margin:10px 0"></i>').join('')}</div>`).join('');
+    [3, 6, 4].map(n => `<div class="card skel">${Array.from({ length: n }, () => '<i style="margin:12px 0"></i>').join('')}</div>`).join('');
 }
 let lastFetch = 0;
 async function loadLive() {
@@ -1022,7 +1079,7 @@ async function loadLive() {
     renderLive();
   } catch {
     if (!ws) {
-      $('#live').innerHTML = `<div class="live-title"><h2>Now in Warframe</h2></div><div class="card"><p style="margin:0">Couldn’t reach the live game data. The catalogue still works, and this panel retries every 5 minutes.</p></div>`;
+      $('#live').innerHTML = `<div class="live-title"><h2>Now in Warframe</h2></div><div class="card"><p style="margin:0">Live game data didn’t load. Search still works; retrying every 5 minutes.</p></div>`;
       $('#ticker').innerHTML = '<span class="tick"><span class="dot off"></span>Live game data unavailable</span>';
     }
   }
@@ -1049,8 +1106,8 @@ const nameLink = name => { const it = findByName(name); return it ? link(it.id, 
 // upstream sometimes sends raw internal names for new nodes ("TauNode156", "Convoy_defense")
 const rawNode = s => /^[A-Za-z]*Node\d+$/.test(s || '');
 const fisMission = f => esc((f.missionType || '').replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase()));
-// a node with only an internal name is left out rather than shown as a placeholder
-const fisWhere = f => [rawNode(f.node) ? '' : esc(f.node), f.enemy && !rawNode(f.enemy) ? esc(f.enemy) : ''].filter(Boolean).join(' · ');
+// a node the game data only knows by its internal name is said to be unnamed, rather than shown as "TauNode104"
+const fisWhere = f => [rawNode(f.node) ? '<span class="unnamed">Unnamed new node</span>' : esc(f.node), f.enemy && !rawNode(f.enemy) ? esc(f.enemy) : ''].filter(Boolean).join(' · ');
 
 // Baro's stock: items with a Framedex page first, by category; the rest (internal names, cosmetics) folded away
 function baroStock(inventory) {
@@ -1063,7 +1120,10 @@ function baroStock(inventory) {
     ${other.length ? `<details class="more-list"><summary>${other.length} ${known.length ? 'other ' : ''}${other.length === 1 ? 'item' : 'items'}, mostly cosmetics</summary><ul class="baro-inv">${other.map(li).join('')}</ul></details>` : ''}`;
 }
 
-function renderLive() {
+// the fissure board's scores tally in when it first appears (or you switch its type); the 5-minute refresh just updates it
+let liveShown = false;
+function renderLive(animate = !liveShown) {
+  liveShown = true;
   if (!ws) return;
   const now = Date.now();
   const baro = ws.voidTrader;
@@ -1077,17 +1137,21 @@ function renderLive() {
   // a cycle whose end has passed by more than 3 minutes is out of date: the ticker leaves it out, the card greys it
   const over = c => now - new Date(c.expiry) > 180000;
 
-  // ticker
-  const t = [`<a class="tick tick-more" href="#/live">Now in Warframe ${icon('next')}</a>`];
-  if (stale) t.push(`<span class="tick"><span class="dot off"></span>Game data from ${ago(wsAge())}</span>`);
-  if (baro) t.push(`<span class="tick"><span class="dot ${baroHere ? '' : 'off'}"></span>${baroHere ? `<b>Baro Ki’Teer</b> at ${esc(baro.location)} · leaves in ${cd(baro.expiry)}` : `Baro arrives in ${cd(baro.activation)}`}</span>`);
-  for (const [n, c] of cyc) if (!over(c)) t.push(`<span class="tick">${n} <b class="st-${esc(c.state)}">${esc(c.state)}</b> ${cd(c.expiry)}</span>`);
-  if (ws.steelPath?.currentReward) t.push(`<span class="tick">Teshin’s honors <b>${esc(ws.steelPath.currentReward.name)}</b></span>`);
-  if (ws.sortie?.boss) t.push(`<span class="tick">Sortie <b>${esc(ws.sortie.boss)}</b> ${cd(ws.sortie.expiry, 'ends in ')}</span>`);
-  $('#ticker').innerHTML = t.join('');
+  // ticker: whatever changes soonest comes first; the age of the data only shows when it's old
+  const t = [];
+  const tick = (at, html) => t.push([new Date(at || 8.64e15).getTime(), html]);
+  if (baro) tick(baroHere ? baro.expiry : baro.activation, `<span class="tick"><span class="dot ${baroHere ? '' : 'off'}"></span>${baroHere ? `<b>Baro Ki’Teer</b> at ${esc(baro.location)} · leaves in ${cd(baro.expiry)}` : `Baro arrives in ${cd(baro.activation)}`}</span>`);
+  // only cycles still running: one that just ended would lead the strip with "updating…"
+  for (const [n, c] of cyc) if (new Date(c.expiry) > now) tick(c.expiry, `<span class="tick">${n} <b class="st-${esc(c.state)}">${esc(c.state)}</b> ${cd(c.expiry)}</span>`);
+  if (ws.sortie?.boss) tick(ws.sortie.expiry, `<span class="tick">Sortie <b>${esc(ws.sortie.boss)}</b> ${cd(ws.sortie.expiry, 'ends in ')}</span>`);
+  if (ws.steelPath?.currentReward) tick(null, `<span class="tick">Teshin’s honors <b>${esc(ws.steelPath.currentReward.name)}</b></span>`);
+  t.sort((a, b) => a[0] - b[0]);
+  $('#ticker').innerHTML = (stale ? `<span class="tick tick-stale"><span class="dot off"></span>Game data from ${ago(wsAge())}</span>` : '')
+    + t.map(x => x[1]).join('')
+    + `<a class="tick tick-more" href="#/live"><span class="sr-only">Now in Warframe</span>${icon('next')}</a>`;
 
   const cards = [`<a class="live-back" href="#/">${icon('back')} All items</a><div class="live-title"><h2>Now in Warframe</h2><span>PC · your local time</span></div>`];
-  if (stale) cards.push(`<p class="stale-note">The game data was last updated ${ago(wsAge())}. Framedex keeps checking for newer data, and anything already over is greyed out.</p>`);
+  if (stale) cards.push(`<p class="stale-note">Game data from ${ago(wsAge())}, still checking for newer. Anything already over is greyed out.</p>`);
 
   // the signature board leads: open fissures, closing soonest first; always shown, so an empty board says why
   const fis = (ws.fissures || []).filter(f => !f.expired && new Date(f.expiry) - now >= 120000);
@@ -1096,11 +1160,11 @@ function renderLive() {
   const none = stale ? `No open fissures in the latest game data, from ${ago(wsAge())}.` : fis.length ? 'None of this type open right now.' : 'No fissures open right now.';
   cards.push(`<div class="card"><h2>Void Fissures ${fis.length ? `<span class="seg" id="fiss-seg" role="group" aria-label="Fissure type">
     ${[['normal', 'Normal'], ['hard', 'Steel Path'], ['storm', 'Void Storm']].map(([k, l]) => `<button type="button" data-mode="${k}" aria-pressed="${fissMode === k}">${l}</button>`).join('')}</span>` : ''}</h2>
-    ${list.length ? hiscore(list.map(fisRow)) : `<p class="muted" style="margin:0">${none}</p>`}
+    ${list.length ? hiscore(list.map(fisRow), animate ? '' : 'still') : `<p class="muted" style="margin:0">${none}</p>`}
     <p class="note"><a href="#/farm" style="display:inline-flex;align-items:center;gap:4px">${fis.length ? 'Which relics to open' : 'Best relics to open'} ${icon('next')}</a></p></div>`);
 
   if (cyc.length) cards.push(`<div class="card"><h2>Open worlds</h2><div class="cycles">${cyc.map(([n, c]) => `<div class="cycle${over(c) ? ' old' : ''}"><div class="where">${n}</div><div class="state st-${esc(c.state)}">${esc(c.state)}</div><div class="left">${cd(c.expiry, 'changes in ')}</div></div>`).join('')}</div>
-    ${ws.duviriCycle?.choices?.length ? `<div class="label">Circuit picks this week</div>${ws.duviriCycle.choices.map(ch => `<div class="pills" style="margin-bottom:6px">${ch.choices.map(c => { const it = findByName(c); return it ? `<a class="pill" href="#/i/${esc(it.id)}">${esc(c)}</a>` : `<span class="pill">${esc(c)}</span>`; }).join('')}</div>`).join('')}` : ''}</div>`);
+    ${ws.duviriCycle?.choices?.length ? `<div class="label">Circuit picks this week</div>${ws.duviriCycle.choices.map(ch => `<div class="pills" style="margin-bottom:8px">${ch.choices.map(c => { const it = findByName(c); return it ? `<a class="pill" href="#/i/${esc(it.id)}">${esc(c)}</a>` : `<span class="pill">${esc(c)}</span>`; }).join('')}</div>`).join('')}` : ''}</div>`);
 
   if (baro) cards.push(`<div class="card"><h2>Baro Ki’Teer <small>${baroHere ? `${esc(baro.location)} · leaves in ${cd(baro.expiry)}` : `arrives in ${cd(baro.activation)} · ${esc(baro.location)}`}</small></h2>
     ${baroHere && baro.inventory?.length ? baroStock(baro.inventory) : '<p class="muted" style="margin:0">His stock shows up here when he arrives.</p>'}</div>`);
@@ -1128,7 +1192,7 @@ function renderLive() {
     ${nw.sort((a, b) => (a.isDaily ? 0 : 1) - (b.isDaily ? 0 : 1) || b.reputation - a.reputation).map(c => `<li>${esc(c.title)} <span class="node">${fmt(c.reputation)} standing${c.isDaily ? ' · daily' : c.isElite ? ' · elite' : ''}</span>${c.desc && !ph(c.desc) ? `<div class="sub">${esc(c.desc)}</div>` : ''}</li>`).join('')}</ul></div>`);
 
   $('#live').innerHTML = cards.join('');
-  $('#fiss-seg')?.addEventListener('click', e => { const m = e.target.closest('button')?.dataset.mode; if (m) { fissMode = m; renderLive(); } });
+  $('#fiss-seg')?.addEventListener('click', e => { const m = e.target.closest('button')?.dataset.mode; if (m) { fissMode = m; renderLive(true); } });
 }
 
 function tickCountdowns() {
@@ -1160,9 +1224,9 @@ function bind() {
     if (state.q === $('#q').value.trim()) return;
     state.q = $('#q').value.trim();
     applyFilters();
-    // phones show one view at a time: typing on a page switches to the results, or nothing visible would change
-    if (state.current && state.q && phone()) location.hash = `#/?q=${encodeURIComponent(state.q)}`;
-    else syncSearchURL();
+    // where the list isn't on screen (phones, Farm now), typing on a page switches to the results, or nothing visible would change
+    if (state.current && state.q && (phone() || document.body.classList.contains('farm'))) location.hash = listHref();
+    else { syncSearchURL(); syncListLinks(); }
   };
   const clearSearch = () => { $('#q').value = ''; flush(); };
   $('#list-q').addEventListener('click', e => { if (e.target.closest('button')) { clearSearch(); $('#q').focus(); } });
@@ -1181,14 +1245,17 @@ function bind() {
       if (it) location.hash = itemHref(it);
     } else if (e.key === 'Escape') {
       // first Esc clears the search; with it already empty, Esc closes the open page
-      if (e.target.value) { e.target.value = ''; flush(); } else if (state.current) location.hash = '#/';
+      if (e.target.value) { e.target.value = ''; flush(); } else if (state.current) location.hash = listHref();
     }
   });
   document.addEventListener('keydown', e => {
     const typing = /input|select|textarea/i.test(document.activeElement.tagName);
     if (e.key === '/' && !typing) { e.preventDefault(); $('#q').focus(); $('#q').select(); }
-    if (e.key === 'Escape' && state.current && !typing) location.hash = '#/';
+    // Esc on a page goes back to the list it came from, search included
+    if (e.key === 'Escape' && state.current && !typing) location.hash = listHref();
   });
+  // phones: the whole live strip opens the live panel
+  $('#ticker').addEventListener('click', e => { if (phone() && !e.target.closest('a')) location.hash = '#/live'; });
   for (const [id, key] of [['#f-prime', 'prime'], ['#f-unvaulted', 'unvaulted'], ['#f-tradable', 'tradable']]) {
     $(id).addEventListener('change', e => { state[key] = e.target.checked; applyFilters(); });
   }
@@ -1204,11 +1271,21 @@ function bind() {
       toast(`Removed ${state.byId.get(id)?.n || 'item'} from your wishlist.`, 'Undo', () => { wish.add(id); saveWish(); renderClan(state.view); });
       return;
     }
+    const j = e.target.closest('[data-jump]');
+    if (j) {
+      const card = $(`#detail [data-tier="${CSS.escape(j.dataset.jump)}"]`);
+      if (card) { scrollToHit(card); card.focus({ preventScroll: true }); }
+      return;
+    }
     const b = e.target.closest('.more'); if (!b) return;
-    const rest = JSON.parse(b.dataset.more);
-    const ul = b.closest('ul');
-    b.parentElement.remove();
-    ul.insertAdjacentHTML('beforeend', dropsHTML(rest, rest.length));
+    // the rows go where the button was, so "more sources" opens above the vaulted fold
+    const rest = JSON.parse(b.dataset.more), tiers = openFissures();
+    const li = b.parentElement;
+    li.insertAdjacentHTML('beforebegin', rest.map(d => dropRow(d, tiers)).join(''));
+    let first = li;
+    for (let k = 0; k < rest.length; k++) first = first.previousElementSibling;
+    li.remove();
+    first?.querySelector('a')?.focus(); // keyboard users carry on from the first new row
   });
   new IntersectionObserver(es => { if (es[0].isIntersecting) renderMore(); }, { rootMargin: '600px' }).observe($('#sentinel'));
   addEventListener('hashchange', route);
