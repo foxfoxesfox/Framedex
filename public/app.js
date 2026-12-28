@@ -108,11 +108,12 @@ async function loadItems() {
 const findByName = name => (name && state.byName.get(norm(name.replace(/ Blueprint$/i, '')))) || state.byName.get(norm(name || ''));
 
 // daily prices for every prime part and set, saved with the site when it's built (warframe.market refuses
-// requests from Cloudflare, so the build on the owner's PC fetches them); `pricesAt` is when they were fetched
-let p48Promise = null, pricesAt = null;
+// requests from Cloudflare, so a daily GitHub Action fetches them); `priceDay` is the UTC day they cover
+let p48Promise = null, priceDay = null;
+const fmtDay = day => new Date(day + 'T00:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 function load48() {
   p48Promise ||= fetch('data/prices.json').then(r => (r.ok ? r.json() : Promise.reject(r.status))).then(j => {
-    pricesAt = j.at || null;
+    priceDay = /^\d{4}-\d\d-\d\d$/.test(j.day || '') ? j.day : null;
     const m = new Map();
     for (const [id, [p, v, d]] of Object.entries(j.prices || {})) { const s = state.wfm[id]; if (s) m.set(s, { p, v, d }); }
     return m;
@@ -600,11 +601,11 @@ async function fillPrices(it, view) {
     }
     // no live orders (the hosted site can't reach warframe.market's order book): show the daily average instead
     if (!orders && median) {
-      rows.push(`<div class="price-row"><div><dt>Daily average${pricesAt ? ` · ${fmtDate(pricesAt)}` : ''}</dt><dd>${unitize('≈' + plat(median.p))}</dd></div></div>`);
+      rows.push(`<div class="price-row"><div><dt>Daily average${priceDay ? ` · ${fmtDay(priceDay)}` : ''}</dt><dd>${unitize('≈' + plat(median.p))}</dd></div></div>`);
     }
     if (!orders && it.m) rows.push(`<p class="note" style="margin-top:4px">Live seller prices aren’t available on Framedex. <a href="${marketURL(it.m)}" target="_blank" rel="noopener">warframe.market</a> has the current listings.</p>`);
     // spelled out on the page, because tooltips never show on a phone
-    if (it.prime && tradeParts.length) rows.push(`<p class="note">${orders ? 'Part prices in the list above are the cheapest seller online now; ≈ marks a daily average.' : `Part prices in the list above are warframe.market daily averages${pricesAt ? ` from ${fmtDate(pricesAt)}` : ''}.`} “Better as ducats” means a part gets 10 or more ducats for each platinum it sells for. Trade it in at a relay’s Ducat Kiosk and spend the ducats at Baro Ki’Teer.</p>`);
+    if (it.prime && tradeParts.length) rows.push(`<p class="note">${orders ? 'Part prices in the list above are the cheapest seller online now; ≈ marks a daily average.' : `Part prices in the list above are warframe.market daily averages${priceDay ? ` from ${fmtDay(priceDay)}` : ''}.`} “Better as ducats” means a part gets 10 or more ducats for each platinum it sells for. Trade it in at a relay’s Ducat Kiosk and spend the ducats at Baro Ki’Teer.</p>`);
     // the vaulted route sentence: the clause depends on what price data exists
     const clauseEl = root.querySelector('[data-set-clause]');
     if (clauseEl) clauseEl.innerHTML = setSell != null ? `: sellers online start at <b>${plat(setSell)}</b> for the set`
@@ -648,7 +649,7 @@ async function fillPrices(it, view) {
     } else if (median && tradeParts.every(p => p48.has(p.m))) {
       const sum = tradeParts.reduce((t, p) => t + p48.get(p.m).p * (p.qty || 1), 0);
       const diff = Math.round(median.p - sum);
-      const when = pricesAt ? ` from ${fmtDate(pricesAt)}` : '';
+      const when = priceDay ? ` from ${fmtDay(priceDay)}` : '';
       const note = !orders || !liveOrders ? `These are warframe.market daily averages${when}.`
         : `These are daily averages${when}, because ${setSell == null ? 'nobody is selling the set online right now' : 'a part has no seller online right now'}.`;
       v.innerHTML = `${Math.abs(diff) < 3 ? '<b>Usually about the same:</b>' : diff < 0 ? '<b>The set is usually cheaper:</b>' : '<b>The parts are usually cheaper:</b>'} set ≈${plat(median.p)}, parts ≈${plat(sum)} over ${trades(n)}. ${note}`;
@@ -771,7 +772,7 @@ async function renderFarm(view) {
 
   const html = [`<div class="card marquee" style="--hue:var(--violet)">${closeLink}<h2 class="page-title">Farm now</h2>
     <p class="sub" style="margin:6px 0 0;max-width:62ch">The best relics to open in each fissure tier that’s up now. ${havePrices
-      ? `Scores are the average platinum per Intact opening, from warframe.market’s daily prices${pricesAt ? ` of ${fmtDate(pricesAt)}` : ''}.`
+      ? `Scores are the average platinum per Intact opening, from warframe.market’s daily prices${priceDay ? ` of ${fmtDay(priceDay)}` : ''}.`
       : 'Trade prices didn’t load, so scores are the average ducats per Intact opening instead.'}</p></div>`];
 
   // per open tier: its relics ranked by value, and its fissures (closing soonest first); Omnia fissures take any relic

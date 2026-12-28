@@ -81,16 +81,23 @@ async function loadMarket() {
 
 // daily price data for every prime part and set (warframe.market's ducat tool, previous day):
 // market id -> [median plat, volume, ducats]. Daily summary figures, so the site labels them "≈".
+// `day` is the UTC day the figures cover (warframe.market publishes it after that day ends); `at` is when we fetched them.
 async function loadPrices() {
   try {
     const res = await fetch('https://api.warframe.market/v1/tools/ducats', { headers: WFM_HEADERS });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const { payload } = await res.json();
+    const rows = payload?.previous_day || [];
     const prices = {};
-    for (const row of payload?.previous_day || []) prices[row.item] = [row.median ?? row.wa_price, row.volume, row.ducats];
+    for (const row of rows) prices[row.item] = [row.median ?? row.wa_price, row.volume, row.ducats];
     if (!Object.keys(prices).length) throw new Error('no price rows');
+    const day = rows.map(r => String(r.datetime || '').slice(0, 10)).filter(Boolean).sort().at(-1);
+    if (!/^\d{4}-\d\d-\d\d$/.test(day || '')) throw new Error('price rows have no date');
+    // same day as the saved file: keep it, so a second run that day doesn't commit anything
+    const saved = existsSync(PRICES_OUT) ? JSON.parse(await readFile(PRICES_OUT, 'utf8')) : null;
+    if (saved?.day === day) { console.log(`Prices for ${day} are already saved.`); return Object.keys(prices).length; }
     await mkdir(dirname(PRICES_OUT), { recursive: true });
-    await writeFile(PRICES_OUT, JSON.stringify({ at: new Date().toISOString(), prices }));
+    await writeFile(PRICES_OUT, JSON.stringify({ day, at: new Date().toISOString(), prices }));
     return Object.keys(prices).length;
   } catch (err) {
     console.warn(`warframe.market prices unavailable (${err.message}). ${existsSync(PRICES_OUT) ? 'Keeping the committed public/data/prices.json.' : 'The site will show no daily prices.'}`);

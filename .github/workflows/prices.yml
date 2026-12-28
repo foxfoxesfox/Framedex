@@ -5,7 +5,7 @@ name: Update prices
 
 on:
   schedule:
-    - cron: '17 2 * * *' # every day at 02:17 UTC, after warframe.market's daily figures roll over
+    - cron: '17 2 * * *' # every day at 02:17 UTC (10:17 in Singapore), after warframe.market publishes the previous UTC day
   workflow_dispatch: # "Run workflow" button on the Actions tab
   push: # also runs when this file changes, so a change to the job is tested straight away
     branches: [main]
@@ -44,8 +44,9 @@ jobs:
             git push
           fi
 
-      # The build keeps the old prices if warframe.market refuses it, so check they were actually refreshed.
-      # A failed run shows a red X on the Actions tab and GitHub emails you; the site keeps the last prices.
-      - name: Check the prices were refreshed
+      # The build keeps the old prices if warframe.market refuses it or hasn't published the new day yet,
+      # so check the saved prices cover yesterday (UTC). A failed run shows a red X on the Actions tab and
+      # GitHub emails you; the site keeps the last prices.
+      - name: Check the prices cover yesterday
         run: |
-          node -e "const at=new Date(require('./public/data/prices.json').at); const age=(Date.now()-at)/36e5; console.log('Prices from', at.toISOString()); if (age > 1) { console.log('::error::warframe.market did not send new prices. The site keeps the last ones.'); process.exit(1); }"
+          node -e "const day=require('./public/data/prices.json').day; const want=new Date(Date.now()-864e5).toISOString().slice(0,10); console.log('Prices cover', day, '- expected', want); if (day !== want) { console.log('::error::The saved prices cover ' + day + ', not ' + want + '. warframe.market refused the request or has not published that day yet. The site keeps the last prices.'); process.exit(1); }"
