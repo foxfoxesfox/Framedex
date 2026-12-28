@@ -107,20 +107,28 @@ async function loadItems() {
 }
 const findByName = name => (name && state.byName.get(norm(name.replace(/ Blueprint$/i, '')))) || state.byName.get(norm(name || ''));
 
-// 48h prices for every prime part and set (one request, cached an hour at the edge)
-let p48Promise = null;
+// daily prices for every prime part and set, saved with the site when it's built (warframe.market refuses
+// requests from Cloudflare, so the build on the owner's PC fetches them); `pricesAt` is when they were fetched
+let p48Promise = null, pricesAt = null;
 function load48() {
-  p48Promise ||= fetch('/api/ducats').then(r => (r.ok ? r.json() : Promise.reject(r.status))).then(j => {
+  p48Promise ||= fetch('data/prices.json').then(r => (r.ok ? r.json() : Promise.reject(r.status))).then(j => {
+    pricesAt = j.at || null;
     const m = new Map();
     for (const [id, [p, v, d]] of Object.entries(j.prices || {})) { const s = state.wfm[id]; if (s) m.set(s, { p, v, d }); }
     return m;
   }).catch(() => new Map());
   return p48Promise;
 }
-// live orders for one item
+// live orders for one item. Where warframe.market refuses the site's server (the hosted site), the first
+// failure switches live prices off for the visit, so pages don't keep asking
 const orderCache = new Map();
+let liveOrders = true;
 function loadOrders(slug) {
-  if (!orderCache.has(slug)) orderCache.set(slug, fetch(`/api/price/${encodeURIComponent(slug)}`).then(r => (r.ok ? r.json() : null)).catch(() => null));
+  if (!liveOrders) return Promise.resolve(null);
+  if (!orderCache.has(slug)) orderCache.set(slug, fetch(`/api/price/${encodeURIComponent(slug)}`).then(r => {
+    if (r.status >= 500 || !(r.headers.get('content-type') || '').includes('json')) { liveOrders = false; return null; }
+    return r.ok ? r.json() : null;
+  }).catch(() => { liveOrders = false; return null; }));
   return orderCache.get(slug);
 }
 let locPromise = null;
@@ -590,8 +598,13 @@ async function fillPrices(it, view) {
         }
       }
     }
+    // no live orders (the hosted site can't reach warframe.market's order book): show the daily average instead
+    if (!orders && median) {
+      rows.push(`<div class="price-row"><div><dt>Daily average${pricesAt ? ` · ${fmtDate(pricesAt)}` : ''}</dt><dd>${unitize('≈' + plat(median.p))}</dd></div></div>`);
+    }
+    if (!orders && it.m) rows.push(`<p class="note" style="margin-top:4px">Live seller prices aren’t available on Framedex. <a href="${marketURL(it.m)}" target="_blank" rel="noopener">warframe.market</a> has the current listings.</p>`);
     // spelled out on the page, because tooltips never show on a phone
-    if (it.prime && tradeParts.length) rows.push('<p class="note">Part prices in the list above are the cheapest seller online now; ≈ marks a daily average. “Better as ducats” means a part gets 10 or more ducats for each platinum it sells for. Trade it in at a relay’s Ducat Kiosk and spend the ducats at Baro Ki’Teer.</p>');
+    if (it.prime && tradeParts.length) rows.push(`<p class="note">${orders ? 'Part prices in the list above are the cheapest seller online now; ≈ marks a daily average.' : `Part prices in the list above are warframe.market daily averages${pricesAt ? ` from ${fmtDate(pricesAt)}` : ''}.`} “Better as ducats” means a part gets 10 or more ducats for each platinum it sells for. Trade it in at a relay’s Ducat Kiosk and spend the ducats at Baro Ki’Teer.</p>`);
     // the vaulted route sentence: the clause depends on what price data exists
     const clauseEl = root.querySelector('[data-set-clause]');
     if (clauseEl) clauseEl.innerHTML = setSell != null ? `: sellers online start at <b>${plat(setSell)}</b> for the set`
@@ -605,9 +618,9 @@ async function fillPrices(it, view) {
     const n = tradeParts.length;
     const trades = k => `${k} ${k === 1 ? 'trade' : 'trades'}`;
     const live = new Map();
-    v.textContent = `Checking live prices (0 of ${n} parts)…`;
-    // one part at a time, to stay gentle on warframe.market
-    for (const [k, p] of tradeParts.entries()) {
+    if (liveOrders) v.textContent = `Checking live prices (0 of ${n} parts)…`;
+    // one part at a time, to stay gentle on warframe.market (skipped when live prices are off)
+    for (const [k, p] of liveOrders ? tradeParts.entries() : []) {
       const o = await loadOrders(p.m);
       if (view !== state.view) return;
       const sells = (o?.sell || []).filter(online).map(x => x.p);
@@ -620,6 +633,7 @@ async function fillPrices(it, view) {
         }
       }
       v.textContent = `Checking live prices (${k + 1} of ${n} parts)…`;
+      if (!liveOrders) break;
       if (k < n - 1) await new Promise(r => setTimeout(r, 350));
     }
     if (setSell != null && live.size === n) {
@@ -634,8 +648,10 @@ async function fillPrices(it, view) {
     } else if (median && tradeParts.every(p => p48.has(p.m))) {
       const sum = tradeParts.reduce((t, p) => t + p48.get(p.m).p * (p.qty || 1), 0);
       const diff = Math.round(median.p - sum);
-      const why = setSell == null ? 'nobody is selling the set online right now' : 'a part has no seller online right now';
-      v.innerHTML = `${Math.abs(diff) < 3 ? '<b>Usually about the same:</b>' : diff < 0 ? '<b>The set is usually cheaper:</b>' : '<b>The parts are usually cheaper:</b>'} set ≈${plat(median.p)}, parts ≈${plat(sum)} over ${trades(n)}. These are daily averages, because ${why}.`;
+      const when = pricesAt ? ` from ${fmtDate(pricesAt)}` : '';
+      const note = !orders || !liveOrders ? `These are warframe.market daily averages${when}.`
+        : `These are daily averages${when}, because ${setSell == null ? 'nobody is selling the set online right now' : 'a part has no seller online right now'}.`;
+      v.innerHTML = `${Math.abs(diff) < 3 ? '<b>Usually about the same:</b>' : diff < 0 ? '<b>The set is usually cheaper:</b>' : '<b>The parts are usually cheaper:</b>'} set ≈${plat(median.p)}, parts ≈${plat(sum)} over ${trades(n)}. ${note}`;
     } else v.remove();
   }
 
@@ -755,7 +771,7 @@ async function renderFarm(view) {
 
   const html = [`<div class="card marquee" style="--hue:var(--violet)">${closeLink}<h2 class="page-title">Farm now</h2>
     <p class="sub" style="margin:6px 0 0;max-width:62ch">The best relics to open in each fissure tier that’s up now. ${havePrices
-      ? 'Scores are the average platinum per Intact opening, from warframe.market’s daily prices.'
+      ? `Scores are the average platinum per Intact opening, from warframe.market’s daily prices${pricesAt ? ` of ${fmtDate(pricesAt)}` : ''}.`
       : 'Trade prices didn’t load, so scores are the average ducats per Intact opening instead.'}</p></div>`];
 
   // per open tier: its relics ranked by value, and its fissures (closing soonest first); Omnia fissures take any relic

@@ -5,17 +5,15 @@ import { readFile } from 'node:fs/promises';
 import { join, extname, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onRequest as live } from '../functions/api/live.js';
-import { onRequest as ducats } from '../functions/api/ducats.js';
 import { onRequest as price } from '../functions/api/price/[slug].js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const PORT = Number(process.env.PORT) || 8787;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
 
-// mirrors Cloudflare Pages file-based routing for the three functions
+// mirrors Cloudflare Pages file-based routing for the functions
 function apiRoute(path) {
   if (path === '/api/live') return [live, {}];
-  if (path === '/api/ducats') return [ducats, {}];
   const m = path.match(/^\/api\/price\/([^/]+)$/);
   if (m) return [price, { slug: decodeURIComponent(m[1]) }];
 }

@@ -13,7 +13,7 @@ A Farm now page matches open Void Fissures to the unvaulted relics worth opening
 ## Run it locally
 
 ```
-npm run build   # downloads WFCD data → public/data/items.json and locations.json
+npm run build   # downloads WFCD and warframe.market data → public/data/ and data/market.json
 npm run dev     # http://localhost:8787
 ```
 
@@ -30,18 +30,26 @@ Live at `wf.foxesvx.dev`.
 1. Push this folder to a GitHub repo.
 2. In Cloudflare: Workers & Pages → Create → Pages → Connect to Git → pick the repo.
 3. Framework preset: None · Build command: `npm run build` · Build output directory: `public`. Node 20 is pinned by `.node-version`.
-4. Cloudflare picks up the `functions/` folder automatically, which gives you `/api/live`, `/api/price/:slug` and `/api/ducats` with edge caching.
+4. Cloudflare picks up the `functions/` folder automatically, which gives you `/api/live` and `/api/price/:slug` with edge caching.
 5. Custom domains → add `wf.foxesvx.dev`.
 
-Item data refreshes every time the site deploys. If WFCD can't be reached during a build, the build keeps the data already in `public/data` instead of failing. To keep data fresh after game updates, trigger a redeploy (or add a Cloudflare deploy hook on a schedule).
+Item data refreshes every time the site deploys. If WFCD can't be reached during a build, the build keeps the data already in `public/data` instead of failing.
+
+### Prices: build on your PC
+
+warframe.market refuses requests from Cloudflare (403), both from the Pages build and from the functions. So:
+
+- Run `npm run build` on your own PC and commit `public/data/prices.json` and `data/market.json`. They hold warframe.market's daily prices and its item list (which links each item to its market page). The Cloudflare build reuses these committed copies when warframe.market refuses it.
+- To refresh prices, build again on your PC and push. The site shows the date the prices are from.
+- Live "cheapest seller online" prices only work where warframe.market answers, which today means the local dev server. On the hosted site the first refused request switches them off for the visit, and pages fall back to the daily averages.
 
 ## Files
 
-- `scripts/build-data.mjs`: pulls the WFCD category files and warframe.market's item list, and writes `items.json` (about 3.5 MB, 490 KB gzipped) and `locations.json` (about 1 MB, 135 KB gzipped, loaded only on location pages)
+- `scripts/build-data.mjs`: pulls the WFCD category files and warframe.market's item list and daily prices, and writes `items.json` (about 3.5 MB, 490 KB gzipped), `locations.json` (about 1 MB, 135 KB gzipped, loaded only on location pages) and `prices.json`
+- `data/market.json`: saved warframe.market item list, reused by builds that can't reach warframe.market (not served)
 - `public/`: the site (`index.html`, `style.css`, `app.js`)
 - `functions/api/live.js`: world-state proxy (Baro, fissures, sortie, cycles, Nightwave, invasions), cached 60 seconds
 - `functions/api/price/[slug].js`: current warframe.market orders for one item, cached 3 minutes
-- `functions/api/ducats.js`: warframe.market's daily price data for all prime parts and sets, cached an hour
 - `lib/edge-cache.js`: shared edge-cache helper for the functions (kept outside `functions/` so it isn't a route)
 - `scripts/dev.mjs`: local server that also runs the functions
 

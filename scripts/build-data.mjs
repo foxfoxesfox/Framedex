@@ -38,30 +38,65 @@ try {
   throw err;
 }
 
-// warframe.market item list: maps the game's uniqueName (gameRef) to the market slug and id.
-// Optional — if it fails, the site still works and just shows no prices.
+// warframe.market refuses requests from Cloudflare (403), including the Pages build. So the market data is
+// fetched when you build on your own PC and committed: data/market.json (item list, not served) and
+// public/data/prices.json (daily prices). A build that can't reach warframe.market reuses the committed copies.
+const WFM_HEADERS = { accept: 'application/json', language: 'en', platform: 'pc', 'user-agent': 'Framedex/1.0 (Warframe item catalogue fan site)' };
+const MARKET_SAVED = join(ROOT, 'data', 'market.json');
+const PRICES_OUT = join(ROOT, 'public', 'data', 'prices.json');
+
+// item list: maps the game's uniqueName (gameRef) to the market slug and id
 async function loadMarket() {
   const cached = CACHE && join(CACHE, 'wfm-items.json');
   try {
     let text;
     if (cached && existsSync(cached)) text = await readFile(cached, 'utf8');
     else {
-      const res = await fetch('https://api.warframe.market/v2/items', { headers: { accept: 'application/json', language: 'en', platform: 'pc', 'user-agent': 'Framedex/1.0 (Warframe item catalogue fan site)' } });
+      const res = await fetch('https://api.warframe.market/v2/items', { headers: WFM_HEADERS });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       text = await res.text();
       if (cached) { await mkdir(CACHE, { recursive: true }); await writeFile(cached, text); }
     }
-    return JSON.parse(text).data || [];
+    const list = (JSON.parse(text).data || []).filter(m => m.gameRef).map(m => ({ gameRef: m.gameRef, slug: m.slug, id: m.id, prime: !!m.tags?.includes('prime') }));
+    if (!list.length) throw new Error('empty item list');
+    await mkdir(dirname(MARKET_SAVED), { recursive: true });
+    await writeFile(MARKET_SAVED, JSON.stringify({ at: new Date().toISOString(), items: list.map(m => [m.gameRef, m.slug, m.id, m.prime ? 1 : 0]) }));
+    return list;
   } catch (err) {
-    console.warn('warframe.market item list unavailable, building without prices:', err.message);
+    if (existsSync(MARKET_SAVED)) {
+      const saved = JSON.parse(await readFile(MARKET_SAVED, 'utf8'));
+      console.warn(`warframe.market item list unavailable (${err.message}). Using the saved copy from ${saved.at}.`);
+      return saved.items.map(([gameRef, slug, id, prime]) => ({ gameRef, slug, id, prime: !!prime }));
+    }
+    console.warn('warframe.market item list unavailable and no saved copy, building without prices:', err.message);
     return [];
   }
 }
+
+// daily price data for every prime part and set (warframe.market's ducat tool, previous day):
+// market id -> [median plat, volume, ducats]. Daily summary figures, so the site labels them "≈".
+async function loadPrices() {
+  try {
+    const res = await fetch('https://api.warframe.market/v1/tools/ducats', { headers: WFM_HEADERS });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const { payload } = await res.json();
+    const prices = {};
+    for (const row of payload?.previous_day || []) prices[row.item] = [row.median ?? row.wa_price, row.volume, row.ducats];
+    if (!Object.keys(prices).length) throw new Error('no price rows');
+    await mkdir(dirname(PRICES_OUT), { recursive: true });
+    await writeFile(PRICES_OUT, JSON.stringify({ at: new Date().toISOString(), prices }));
+    return Object.keys(prices).length;
+  } catch (err) {
+    console.warn(`warframe.market prices unavailable (${err.message}). ${existsSync(PRICES_OUT) ? 'Keeping the committed public/data/prices.json.' : 'The site will show no daily prices.'}`);
+    return 0;
+  }
+}
 const marketList = await loadMarket();
+const priceCount = await loadPrices();
 const wfm = new Map(marketList.filter(m => m.gameRef).map(m => [m.gameRef, m]));
 const wfmSlug = (...refs) => { for (const r of refs) { const m = r && wfm.get(r); if (m) return m.slug; } };
 // prime parts and sets: id -> slug, so the client can read the bulk 48h price feed (keyed by market id)
-const wfmPrimeIds = Object.fromEntries(marketList.filter(m => m.tags?.includes('prime')).map(m => [m.id, m.slug]));
+const wfmPrimeIds = Object.fromEntries(marketList.filter(m => m.prime).map(m => [m.id, m.slug]));
 
 // drop-location index: location slug -> entries [itemId, label, chance, rarity, rotation]
 const locIndex = new Map();
@@ -335,4 +370,4 @@ await writeFile(LOC_OUT, JSON.stringify(locations));
 const counts = {};
 for (const e of items) counts[e.cat] = (counts[e.cat] || 0) + 1;
 console.log(`Wrote ${items.length} items (${(JSON.stringify(out).length / 1e6).toFixed(2)} MB)`, counts);
-console.log(`Wrote ${Object.keys(locations).length} locations (${(JSON.stringify(locations).length / 1e6).toFixed(2)} MB), ${marketList.length} market items mapped`);
+console.log(`Wrote ${Object.keys(locations).length} locations (${(JSON.stringify(locations).length / 1e6).toFixed(2)} MB), ${marketList.length} market items mapped, ${priceCount ? `${priceCount} daily prices written` : 'daily prices kept from the last build'}`);
