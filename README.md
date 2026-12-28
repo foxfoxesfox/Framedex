@@ -4,7 +4,7 @@ Framedex is the Planarcadia clan's quick-lookup catalogue for Warframe. The arca
 
 - how to get it, written out as a route (blueprint source, best place for each part, which relics have a fissure open now);
 - where every part drops, with relic odds from Intact to Radiant and which relics are vaulted;
-- what it trades for on warframe.market, whether the set or the parts are cheaper, and which parts are better sold to Baro for ducats;
+- what it trades for on warframe.market, whether the set or the parts are cheaper, and which parts are worth more as ducats for Baro;
 - for relics, the average platinum per opening at Intact and Radiant;
 - for missions and enemies, everything they drop.
 
@@ -33,7 +33,7 @@ Live at `wf.foxesvx.dev`.
 4. Cloudflare picks up the `functions/` folder automatically, which gives you `/api/live`, `/api/price/:slug` and `/api/ducats` with edge caching.
 5. Custom domains → add `wf.foxesvx.dev`.
 
-Item data refreshes every time it deploys. If WFCD can't be reached during a build, the build keeps the data already in `public/data` instead of failing. To keep data fresh after game updates, trigger a redeploy (or add a Cloudflare deploy hook on a schedule).
+Item data refreshes every time the site deploys. If WFCD can't be reached during a build, the build keeps the data already in `public/data` instead of failing. To keep data fresh after game updates, trigger a redeploy (or add a Cloudflare deploy hook on a schedule).
 
 ## Files
 
