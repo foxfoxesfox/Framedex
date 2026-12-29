@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { NOW, sample } from './helpers.mjs';
 
-const file = p => readFileSync(new URL('../../public/' + p, import.meta.url), 'utf8');
+const file = p => readFileSync(new URL('../../public/' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const els = new Map();
 const fakeEl = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, innerHTML: '', children: [], addEventListener() {}, insertAdjacentHTML() {}, setAttribute() {}, scrollIntoView() {}, querySelector: () => null, querySelectorAll: () => [] });
 const el = s => { if (!els.has(s)) els.set(s, fakeEl()); return els.get(s); };
