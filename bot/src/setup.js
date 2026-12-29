@@ -8,14 +8,12 @@ const VIEW = 1 << 10, SEND = 1 << 11, EMBED = 1 << 14, MANAGE_CHANNELS = 1n << 4
 const say = content => ({ content, flags: EPHEMERAL });
 const button = (custom_id, label, style = 2) => ({ type: 2, custom_id, label, style });
 // Discord allows five buttons in a row
-export const rows = list => Array.from({ length: Math.ceil(list.length / 5) }, (_, n) => ({ type: 1, components: list.slice(n * 5, n * 5 + 5) }));
-export const MY_ROLES = button('mine', 'Show my choices', 1);
+const rows = list => Array.from({ length: Math.ceil(list.length / 5) }, (_, n) => ({ type: 1, components: list.slice(n * 5, n * 5 + 5) }));
 
-export const lfgPanel = () => ({
-  embeds: [{ title: 'Find a squad', color: 0xb78cff, description: `Pick what you like to run. Each one opens its own channel and pings you when someone needs a squad.\n\n${LFG.map(k => `**${k.name}** · ${k.what}`).join('\n')}\n\nPress a button again to turn it off and hide the channel.\n\n**Need people?** Tag the role in a message, like \`LF3 Archon Hunt @LFG Weeklies\`, or use \`/lfg\`.` }],
-  components: [...rows(LFG.map(k => button(`role:${k.role}`, k.name))), ...rows([MY_ROLES])],
-});
-export const joinPanel = () => ({
+export const picksPanel = () => ({
+  embeds: [{ title: 'Find a squad', color: 0xb78cff, description: `Press the button and tick what you want. Your picks are saved, so you can come back and change them.\n\n**Squads**\nEach one opens its own channel and pings you when someone needs people.\n${LFG.map(k => `**${k.name}** · ${k.what}`).join('\n')}\n\n**Alert sounds**\nAlerts are silent unless you turn their sound on.\n${Object.entries(PING_ROLES).map(([name, what]) => `**${name}** · ${what}`).join('\n')}\n\n**Need people?** Tag the role in a message, like \`LF3 Archon Hunt @LFG Weeklies\`, or use \`/lfg\`.` }],
+  components: rows([button('mine', 'Choose squads and alerts', 1)]),
+});export const joinPanel = () => ({
   embeds: [{ title: 'Welcome to Planarcadia', color: 0xff3d8b, description: `Insert coin, Tenno.\n\n**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\n**Framedex**\nOur fan-made Warframe wiki and helper: ${SITE}\n\n**Joining**\nPress the button and tell us your Warframe name. An Officer looks at every application, and the clan channels open once you’re approved.` }],
   components: rows([button('join:apply', 'Apply to join', 3)]),
 });
@@ -83,7 +81,7 @@ export async function buildServer(i, env) {
   if (!channel(CHANNELS.welcome)) problems.push(`I can’t see #${CHANNELS.welcome}, so I didn’t post the application button.`);
 
   const setup = await getSetup(env, true, true), panels = (await env.KV.get('panels', 'json')) || {};
-  for (const [key, id, message] of [['join', setup.channels.welcome, joinPanel()], ['lfg', setup.channels.lfgRoles, lfgPanel()]]) {
+  for (const [key, id, message] of [['join', setup.channels.welcome, joinPanel()], ['lfg', setup.channels.lfgRoles, picksPanel()]]) {
     if (id) await step(`Message in <#${id}>`, async () => {
       try { panels[key] = await post(env, id, panels[key], message); } catch (err) {
         if (err.status !== 403) throw err; // a read-only channel, like #welcome: an admin has to let the bot in

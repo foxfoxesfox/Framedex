@@ -106,69 +106,61 @@ test('/lfg posts a squad that people can join, leave and close', async () => {
   assert.deepEqual((await press(m, 'leave', ID.user)).components, []);
 });
 
-test('/roles is for Officers, and its buttons toggle only the roles on offer', async () => {
+const picks = (groups, roles, who = ID.user) => ({ ...form(groups, member(who, roles)), data: { ...form(groups).data, custom_id: 'picks' } });
+const changes = () => w.calls.filter(c => c.method === 'PATCH' && c.path.includes('/members/'));
+
+test('/roles is for Officers and posts one button', async () => {
   assert.match((await ask(command('roles'))).content, /Only Officers/);
   const panel = await ask(command('roles', [], member(ID.user, [ID.officer])));
-  assert.deepEqual(panel.components[0].components.map(b => b.label), ['Baro', 'Sortie', 'Archon Hunt', 'Arbitration', 'Steel Path']);
+  assert.deepEqual(panel.components.flatMap(x => x.components).map(b => b.custom_id), ['mine']);
   assert.ok((await ask(command('roles', [], { ...member(), permissions: '8' }))).embeds, 'server admins too');
-  const last = () => w.calls.filter(c => c.path.includes('/roles/')).at(-1);
-  assert.match((await ask(click('role:Steel Path'))).content, /now notify you with a sound/);
-  assert.deepEqual([last().method, last().path.endsWith(`/members/${ID.user}/roles/${ROLE['Steel Path']}`)], ['PUT', true]);
-  assert.match((await ask(click('role:Baro', member(ID.user, [ROLE.Baro])))).content, /silent for you again/);
-  assert.equal(last().method, 'DELETE');
-  const before = w.calls.filter(c => c.path.includes('/roles/')).length;
-  for (const bad of ['role:Officer', 'role:Warlord', 'role:Member', 'role:Guest', 'role:LFG', 'role:constructor']) await ask(click(bad));
-  assert.equal(w.calls.filter(c => c.path.includes('/roles/')).length, before, 'no other role can be given out');
-  w.fail = (method, path) => (path.includes('/members/') ? 403 : 0);
-  assert.match((await ask(click('role:Baro'))).content, /drag my role above/);
+});
+
+test('the button opens a popup with that person’s own picks ticked', async () => {
+  const calls = w.calls.length, replies = w.replies.length;
+  for (const id of ['mine', 'role:LFG Relics', 'role:Baro']) { // role: is on messages from before the popup
+    const popup = await ask(click(id, member(ID.user, [ROLE['LFG Bosses'], ROLE.Baro, ID.officer])));
+    assert.equal(popup.type, 9);
+    assert.ok(popup.title.length <= 45);
+    const groups = popup.components.map(c => c.component);
+    assert.deepEqual(groups.map(g => [g.custom_id, g.type, g.required, g.options.length]), [['squads', 22, false, 8], ['sounds', 22, false, 5]]);
+    assert.deepEqual(groups.flatMap(g => g.options).filter(o => o.default).map(o => o.label), ['Bosses', 'Baro']);
+    for (const c of popup.components) assert.ok(c.label.length <= 45 && c.description.length <= 100 && c.component.options.length <= 10 && c.component.options.every(o => o.label.length <= 100 && o.description.length <= 100));
+  }
+  assert.equal(w.calls.length, calls, 'looking changes nothing');
+  assert.equal(w.replies.length, replies, 'and posts nothing');
+});
+
+test('saving the popup changes the roles in one request and posts nothing', async () => {
+  const replies = w.replies.length, keep = [ID.officer, ROLE.Member, ROLE['LFG Bosses'], ROLE.Sortie];
+  let count = changes().length;
+  assert.equal((await ask(picks({ squads: ['LFG Relics', 'LFG Weeklies'], sounds: ['Sortie'] }, keep))).type, 6);
+  assert.equal(changes().length, count + 1);
+  assert.ok(changes().at(-1).path.endsWith(`/members/${ID.user}`));
+  assert.deepEqual(changes().at(-1).body.roles.toSorted(), [ID.officer, ROLE.Member, ROLE.Sortie, ROLE['LFG Relics'], ROLE['LFG Weeklies']].toSorted(), 'other roles stay');
+
+  await ask(picks({ squads: [], sounds: [] }, keep));
+  assert.deepEqual(changes().at(-1).body.roles, [ID.officer, ROLE.Member], 'everything can be turned off');
+
+  count = changes().length;
+  await ask(picks({ squads: ['LFG Bosses'], sounds: ['Sortie'] }, keep));
+  await ask(picks({ squads: ['LFG Bosses', 'Officer', 'Warlord', 'Member', 'constructor'], sounds: ['Sortie', 'Guest'], other: ['Warlord'] }, keep));
+  await ask(picks({}, keep)); // a group that wasn't sent back is left alone
+  assert.equal(changes().length, count, 'nothing to change, and no other role can be given out');
+  assert.equal(w.replies.length, replies, 'no messages');
+});
+
+test('a problem while saving is told to that person only', async () => {
+  for (const [status, says] of [[403, /drag my role above/], [500, /didn’t save/]]) {
+    w.fail = (method, path) => (path.includes('/members/') ? status : 0);
+    const r = await ask(picks({ squads: ['LFG Relics'], sounds: [] }, []));
+    assert.match(r.content, says);
+    assert.equal(r.flags, 64);
+    const last = w.calls.at(-1);
+    assert.deepEqual([last.method, last.path.includes('@original')], ['POST', false], 'the shared message is not touched');
+  }
   w.fail = null;
-});
-
-test('squad buttons turn a role on and off, which shows and hides its channel', async () => {
-  const last = () => w.calls.filter(c => c.path.includes('/roles/')).at(-1);
-  const on = await ask(click('role:LFG Relics'));
-  assert.ok(on.private && on.content.includes(`<#${CH['lfg-relics']}>`));
-  assert.deepEqual([last().method, last().path.endsWith(ROLE['LFG Relics'])], ['PUT', true]);
-  assert.match((await ask(click('role:LFG Relics', member(ID.user, [ROLE['LFG Relics']])))).content, /hidden/);
-  assert.equal(last().method, 'DELETE');
-});
-
-test('people see their own picks in green, in a private reply that updates in place', async () => {
-  const green = r => r.components.flatMap(x => x.components).filter(b => b.style === 3).map(b => b.label);
-  const calls = w.calls.length, shown = await ask(click('mine', member(ID.user, [ROLE['LFG Bosses'], ROLE.Baro, ID.officer])));
-  assert.ok(shown.private);
-  assert.deepEqual(green(shown), ['✓ Bosses', '✓ Baro sound']);
-  assert.ok(!w.calls.slice(calls).some(c => c.path.includes('/roles/')), 'looking changes nothing');
-  assert.ok(shown.components.length <= 5 && shown.components.every(x => x.components.length <= 5));
-  // from the shared message: a new private reply
-  const on = await ask(click('role:LFG Relics', member(ID.user, [ROLE['LFG Bosses']]), { flags: 0 }));
-  assert.equal(on.type, 5);
-  assert.deepEqual(green(on), ['✓ Relics', '✓ Bosses']);
-  // from that private reply: the same reply changes
-  const off = await ask(click('role:LFG Bosses', member(ID.user, [ROLE['LFG Relics'], ROLE['LFG Bosses']]), { flags: 64 }));
-  assert.equal(off.type, 6);
-  assert.deepEqual(green(off), ['✓ Relics']);
-});
-
-test('each person has at most one private role reply', async () => {
-  const removed = () => w.calls.filter(c => c.method === 'DELETE' && c.path.startsWith('/webhooks/')).map(c => c.path.split('/')[3]);
-  const press = (id, token, flags, who = '900000000000000301') => ask({ ...click(id, member(who), { flags }), token });
-  const start = removed().length;
-  await press('role:Baro', 'one', 0);
-  assert.equal(removed().length, start, 'nothing to replace yet');
-  await press('role:Sortie', 'two', 0);
-  assert.deepEqual(removed().slice(start), ['one']);
-  await press('role:Sortie', 'three', 64); // inside the reply: it changes in place
-  assert.deepEqual(removed().slice(start), ['one']);
-  await press('mine', 'other', 0, '900000000000000302');
-  assert.deepEqual(removed().slice(start), ['one'], 'someone else’s reply is left alone');
-  w.fail = (method, path) => (method === 'DELETE' && path.startsWith('/webhooks/') ? 404 : 0); // dismissed or too old
-  assert.match((await press('mine', 'four', 0)).content, /Your choices/);
-  w.fail = null;
-  assert.deepEqual(removed().slice(start), ['one', 'three']);
-});
-
-test('joining: a form, then Approve or Reject by an Officer', async () => {
+});test('joining: a form, then Approve or Reject by an Officer', async () => {
   const who = { ...member(ID.third), user: { id: ID.third, username: 'new_*tenno*' } }, officer = member(ID.user, [ID.officer]);
   const roleCalls = () => w.calls.filter(c => c.path.includes('/roles/')).map(c => `${c.method} ${c.path.split('/').at(-1)}`);
   const modal = await ask(click('join:apply', who));
@@ -243,7 +235,7 @@ test('/setup builds what’s missing from the server as it is today, and running
   }
   assert.ok(can(get('lfg-roles'), ROLE.Member).view && !can(get('lfg-roles'), ROLE.Member).send);
   assert.ok(can(get('applications'), ID.guild).hidden && can(get('applications'), ID.officer).view && !can(get('applications'), ROLE.Member).view);
-  assert.deepEqual(w.posts('lfg-roles')[0].components.map(x => x.components.length), [5, 3, 1]);
+  assert.deepEqual(w.posts('lfg-roles')[0].components.map(x => x.components.length), [1]);
   assert.match(all(w.posts('welcome')[0]), /Apply to join/);
 
   // #welcome is read-only until someone lets the bot post there

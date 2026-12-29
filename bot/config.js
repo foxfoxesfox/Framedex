@@ -39,7 +39,7 @@ export const RULES = [
   'No spam or self-promotion.',
 ];
 
-// alerts are silent unless someone turns their sound on with the /roles buttons, which gives them one of these roles.
+// alerts are silent unless someone turns their sound on in #lfg-roles, which gives them one of these roles.
 // Only the people with the role are notified
 export const PING_ROLES = {
   Baro: 'Baro Ki’Teer has arrived',
@@ -48,7 +48,7 @@ export const PING_ROLES = {
   Arbitration: 'the new Arbitration, every hour',
   'Steel Path': 'a new Steel Path Omnia fissure',
 };
-// who may use /roles (server admins always can)
+// who may decide on applications and use /roles (server admins always can)
 export const OFFICER_ROLES = ['Officer', 'Warlord'];
 
 // Steel Path fissures open all day long, so only these tiers ping, and at most once per this many hours

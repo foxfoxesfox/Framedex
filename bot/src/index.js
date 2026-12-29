@@ -21,8 +21,9 @@ export default {
     if (i.type === 4) return json({ type: 8, data: { choices: await autocomplete(i, env) } });
     if (![2, 3, 5].includes(i.type)) return new Response('Unknown request', { status: 400 }); // command, button, form
 
-    const { now, later, ephemeral, update } = await route(i, env);
+    const { now, later, ephemeral, update, quiet } = await route(i, env);
     if (now) return json(await now);
+    if (quiet) { ctx.waitUntil(quietly(i, later)); return json({ type: 6 }); }
     ctx.waitUntil(answer(i, later));
     if (update) return json({ type: 6 }); // the answer changes the message the button is on
     return json({ type: 5, data: ephemeral ? { flags: 64 } : {} });
@@ -33,6 +34,16 @@ export default {
     ctx.waitUntil(runAlerts(env));
   },
 };
+
+// nothing to see when it worked. A problem goes to that person only, and leaves the message they clicked alone
+async function quietly(i, later) {
+  const problem = await later().catch(err => { console.error(err); return { content: 'That didn’t save. Try again in a minute.' }; });
+  if (!problem) return;
+  const res = await fetch(`https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ allowed_mentions: { parse: [] }, ...problem, flags: 64 }),
+  });
+  if (!res.ok) console.error('Reply failed', res.status, await res.text());
+}
 
 // fills in the reply that shows as "thinking…"
 async function answer(i, later) {

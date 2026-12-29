@@ -37,7 +37,6 @@ export function world() {
     w.calls.push({ method, path, body });
     const failed = w.fail?.(method, path);
     if (failed) return ok({ message: 'nope' }, failed);
-    if (path.startsWith('/webhooks/') && method === 'DELETE') return ok(null, 204);
     if (path.startsWith('/webhooks/')) { checkMessage(body); w.replies.push(body); return ok({}); }
     if (init.headers?.authorization !== 'Bot test.token') throw new Error('no bot token on ' + path);
     if (path === '/applications/@me') return ok({ id: ID.app, verify_key: rawKey });
@@ -65,6 +64,7 @@ export function world() {
     }
     if (path === `/applications/${ID.app}/guilds/${ID.guild}/commands`) { w.commands = body; return ok(body); }
     if (/\/members\/\d+\/roles\/\d+$/.test(path)) return ok(null, 204);
+    if (method === 'PATCH' && /\/members\/\d+$/.test(path)) return ok({});
     const m = path.match(/^\/channels\/(\d+)\/messages(?:\/(\d+))?$/);
     if (!m) throw new Error('unexpected call ' + method + ' ' + path);
     if (method === 'POST') { checkMessage(body); const id = String(930000000000000000n + BigInt(w.next++)); w.messages.set(id, { id, channel: m[1], ...body }); return ok({ id }); }
