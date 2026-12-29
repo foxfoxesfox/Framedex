@@ -176,7 +176,7 @@ test('before the bot is invited it waits, then sets itself up', async () => {
   w.invited = false;
   await run(e); await run(e);
   assert.equal(w.messages.size, 0);
-  assert.match(await (await worker.fetch(new Request('https://bot.test/'), e, {})).text(), /Invite the bot[\s\S]*client_id=900000000000000002&scope=bot\+applications\.commands&permissions=268454912/);
+  assert.match(await (await worker.fetch(new Request('https://bot.test/'), e, {})).text(), /Invite the bot[\s\S]*client_id=900000000000000002&scope=bot\+applications\.commands&permissions=268520512/);
   w.invited = true;
   await run(e);
   assert.ok(w.commands && w.posts('fissures').length === 1);

@@ -85,8 +85,8 @@ test('autocomplete suggests names within Discord’s limits', async () => {
 
 test('/lfg posts a squad that people can join, leave and close', async () => {
   const r = await ask(command('lfg', [...opt('type', 'Bosses'), ...opt('mission', 'Eidolons *3x3* <@&1>'), { name: 'slots', type: 4, value: 2 }]));
-  assert.ok(r.private && r.content.includes(CH['lfg-bosses']));
-  const [post] = w.posts('lfg-bosses');
+  assert.ok(r.private && r.content.includes(CH.lfg));
+  const [post] = w.posts('lfg');
   assert.equal(post.content, `<@&${ROLE['LFG Bosses']}>`);
   assert.deepEqual(post.allowed_mentions, { parse: [], roles: [ROLE['LFG Bosses']] });
   const id = (m, action) => m.components[0].components.find(b => b.custom_id.startsWith(`lfg:${action}`)).custom_id;
@@ -104,58 +104,6 @@ test('/lfg posts a squad that people can join, leave and close', async () => {
   assert.match((await press(m, 'leave', ID.other)).content, /not in this squad/);
   assert.match((await press(m, 'close', ID.other)).content, /Only the host/);
   assert.deepEqual((await press(m, 'leave', ID.user)).components, []);
-});
-
-const roleCalls = () => w.calls.filter(c => c.path.includes('/roles/'));
-const last = () => { const c = roleCalls().at(-1); return `${c.method} ${c.path.split('/').at(-1)}`; };
-
-test('/roles is for officers and posts the alert buttons', async () => {
-  assert.match((await ask(command('roles'))).content, /Only Aeon or Emanator/);
-  const panel = await ask(command('roles', [], member(ID.user, [ID.officer])));
-  assert.deepEqual(panel.components.flatMap(x => x.components).map(b => b.label), ['Baro', 'Sortie', 'Archon Hunt', 'Arbitration', 'Steel Path', 'My picks']);
-  assert.ok((await ask(command('roles', [], { ...member(), permissions: '8' }))).embeds, 'server admins too');
-});
-
-test('one click turns a squad or an alert on or off, and posts nothing', async () => {
-  const quiet = async (id, has, call, why) => {
-    const said = w.replies.length + w.told.length;
-    assert.equal((await ask(click(id, member(ID.user, has)))).type, 6, 'the panel stays as it is');
-    assert.equal(w.replies.length + w.told.length, said, 'no message');
-    assert.equal(last(), call, why);
-  };
-  await quiet('role:LFG Relics', [ROLE['LFG Bosses'], ROLE.Baro], `PUT ${ROLE['LFG Relics']}`);
-  await quiet('role:LFG Relics', [ROLE['LFG Relics']], `DELETE ${ROLE['LFG Relics']}`);
-  await quiet('role:Steel Path', [ROLE.Baro, ROLE['LFG Steel Path']], `PUT ${ROLE['Steel Path']}`, 'the alert, not the squad of the same name');
-  await quiet('role:Baro', [ROLE.Baro], `DELETE ${ROLE.Baro}`);
-
-  const before = roleCalls().length;
-  for (const bad of ['role:Emanator', 'role:Aeon', 'role:Trailblazer', 'role:Member', 'role:Guest', 'role:LFG', 'role:constructor']) await ask(click(bad));
-  assert.equal(roleCalls().length, before, 'no other role can be given out');
-});
-
-test('a click that didn’t work says so privately, without touching the panel', async () => {
-  for (const [status, says] of [[403, /drag my role above/], [500, /didn’t work/]]) {
-    w.fail = (method, path) => (path.includes('/members/') ? status : 0);
-    const replies = w.replies.length;
-    await ask(click('role:Baro'));
-    assert.match(w.told.at(-1).content, says);
-    assert.equal(w.told.at(-1).flags, 64);
-    assert.equal(w.replies.length, replies);
-  }
-  w.fail = null;
-});
-
-test('My picks shows what’s on, privately, and removes itself', async () => {
-  const removed = () => w.calls.filter(c => c.method === 'DELETE' && c.path.endsWith('/messages/@original')).length, start = removed();
-  const who = member(ID.user, [ROLE['LFG Relics'], ROLE.Baro, ROLE['Steel Path']]);
-  const squads = await ask(click('mine:lfg', who)), alerts = await ask(click('mine:alerts', who));
-  assert.ok(squads.private && alerts.private);
-  assert.match(squads.content, /✅ Relics/);
-  assert.equal(squads.content.match(/✅/g).length, 1);
-  assert.match(alerts.content, /✅ Baro\n⬜ Sortie[\s\S]*✅ Steel Path$/);
-  assert.equal(removed(), start + 2);
-  await ask(command('item', opt('name', 'rhino-prime')));
-  assert.equal(removed(), start + 2, 'other replies stay');
 });
 
 test('joining: a form, then Approve or Reject by an officer', async () => {
@@ -228,16 +176,13 @@ test('/setup builds what’s missing from the server as it is today, and running
   const get = name => w.extra.find(c => c.name === name);
   const can = (c, id) => { const o = c.permission_overwrites.find(x => x.id === id); return { view: !!(o?.allow & 1024), hidden: !!(o?.deny & 1024), send: !!(o?.allow & 2048) }; };
   for (const name of ['alerts-setup', 'archon-hunt', 'arbitration']) assert.deepEqual(get(name).permission_overwrites, alerts, 'same access as the other alerts');
-  for (const k of LFG) {
-    const c = get(k.channel), role = w.roles.find(x => x.name === k.role);
-    assert.equal(role.permissions, '0');
-    assert.ok(can(c, ID.guild).hidden && can(c, role.id).view && can(c, role.id).send && can(c, ID.app).send, k.channel);
-    assert.equal(c.permission_overwrites.length, 3, 'nobody else gets in');
-  }
+  for (const k of LFG) { const r = w.roles.find(x => x.name === k.role); assert.deepEqual([r.permissions, r.mentionable], ['0', true]); }
+  assert.match(r.content, /can’t see #lfg\. .*create it first/);
+  assert.ok(!w.extra.some(c => /^lfg(?!-roles$)/.test(c.name)), 'it doesn’t make a second #lfg');
+  w.channels.lfg = '970000000000000005';
   assert.ok(can(get('lfg-roles'), ROLE.Member).view && !can(get('lfg-roles'), ROLE.Member).send);
   assert.ok(can(get('applications'), ID.guild).hidden && can(get('applications'), ID.officer).view && !can(get('applications'), ROLE.Member).view);
-  assert.deepEqual(w.posts('lfg-roles')[0].components.map(x => x.components.length), [5, 4]);
-  assert.deepEqual(w.posts('alerts-setup')[0].components.map(x => x.components.length), [5, 1]);
+  assert.deepEqual(w.posts('lfg-roles')[0].components, [], 'no buttons');
   assert.equal(get('alerts-setup').parent_id, w.parent);
   const guide = w.posts('ranks')[0].embeds[0].description;
   assert.match(guide, /\*\*Guest\*\* · where everyone starts[\s\S]*\*\*Ranger\*\* · 6 months[\s\S]*\*\*Memokeeper\*\* · 1 year [\s\S]*\*\*Navigator\*\* · 2 years[\s\S]*\*\*Pathstrider\*\* · 3 years[\s\S]*\*\*Emanator\*\* · chosen by the Aeon\n\*\*Aeon\*\* · the clan’s founder/);
@@ -248,6 +193,10 @@ test('/setup builds what’s missing from the server as it is today, and running
   Object.assign(mine, { position: 60 });
   w.roles.find(x => x.name === 'Emanator').position = 90;
   assert.match((await run()).content, /@Arbiter.*@Guest[\s\S]*above Member, in this order: Arbiter, Pathstrider, .*Trailblazer, Guest\./);
+  const emoji = name => Object.keys(w.reacted[w.posts(name)[0].id] || {});
+  assert.deepEqual(emoji('lfg-roles'), LFG.map(k => k.emoji), 'the emoji to click, in order');
+  assert.equal(emoji('alerts-setup').length, 5);
+  for (const k of LFG) assert.ok(w.posts('lfg-roles')[0].embeds[0].description.includes(`${k.emoji} **${k.name}**`));
   const by = name => w.roles.find(x => x.name === name), titles = RANKS.slice(2);
   for (const { name, color } of titles) assert.deepEqual([by(name).permissions, by(name).color, by(name).hoist, by(name).mentionable], ['0', color, true, false]);
 
@@ -258,6 +207,13 @@ test('/setup builds what’s missing from the server as it is today, and running
   w.fail = null;
   assert.match((await run()).content, /#ranks/);
 
+  // where the bot may not react
+  w.reacted = {};
+  w.fail = (method, path) => (path.includes('/reactions/') ? 403 : 0);
+  assert.match((await run()).content, /can’t add the emoji[\s\S]*Add Reactions/);
+  w.fail = null;
+  await run();
+
   // #welcome is read-only until someone lets the bot post there
   w.fail = (method, path) => (path.startsWith(`/channels/${w.channels.welcome}/messages`) ? 403 : 0);
   assert.match((await run()).content, new RegExp(`can’t post in <#${w.channels.welcome}>[^\\n]*Send Messages`));
@@ -267,11 +223,12 @@ test('/setup builds what’s missing from the server as it is today, and running
   const counts = () => [w.extra.length, w.roles.length, w.posts('welcome').length, w.posts('lfg-roles').length, w.posts('alerts-setup').length], was = counts(), again = await run();
   assert.match(again.content, /already there[\s\S]*Nothing left to do/);
   assert.deepEqual(counts(), was);
+  assert.equal(w.calls.filter(c => c.path.endsWith('/@me') && c.method === 'PUT').length, 13 * 2 + 2, 'emoji are only added when missing');
 
   // its own older messages go; other people's, and its messages in other channels, stay
   const add = (id, channel, author) => w.messages.set(id, { id, channel, content: 'old', author: { id: author } }), room = get('lfg-roles').id;
   for (let n = 0; n < 12; n++) add(`77${n}`, room, ID.app);
-  add('780', room, ID.user); add('781', get('lfg-relics').id, ID.app); add('782', w.channels.welcome, ID.user);
+  add('780', room, ID.user); add('781', w.channels.lfg, ID.app); add('782', w.channels.welcome, ID.user);
   const from = w.calls.length;
   assert.match((await run()).content, /clean-up of 10 old messages[\s\S]*Run `\/setup` again/);
   assert.ok(w.calls.length - from < 45);

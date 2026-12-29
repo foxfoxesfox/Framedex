@@ -54,9 +54,8 @@ warframe.market refuses requests from Cloudflare (403), both from the Pages buil
 | `/item`, `/relic`, `/price` | Look something up: how to get it, best sources, daily average price |
 | `/farm` | The best relics to open right now, ranked like the site's Farm now page, with the same choices: refinement, solo or squad of 4, platinum or ducats |
 | `/baro` | When Baro is here and what he sells |
-| `/lfg` | Posts a squad in the channel for that kind of run, with Join, Leave and Close buttons, and pings its role |
+| `/lfg` | Posts a squad in #lfg, with Join, Leave and Close buttons, and pings its role |
 | `/wish add`, `/wish remove`, `/wish list` | A relic list per person, with a ping when a fissure opens for one of them |
-| `/roles` | Aeon and Emanator only: posts the alert buttons from #alerts-setup in another channel |
 | `/setup` | Admins only: creates the bot's channels and roles and posts its messages. Safe to run again |
 
 Every 5 minutes it also checks the game and posts what's new, one channel per alert:
@@ -67,9 +66,9 @@ Every 5 minutes it also checks the game and posts what's new, one channel per al
 - **#archon-hunt**: the weekly Archon Hunt (mentions @Archon Hunt)
 - **#arbitration**: the current Arbitration (mentions @Arbitration every hour; the old one is deleted)
 
-Alerts are silent by default. People who want a ping press that alert's button in #alerts-setup, which gives them its role; only they are mentioned and notified. For this, **Server Settings** → **Engagement** → **Default Notification Settings** has to be **Only @mentions**; `/setup` checks it. Wishlist pings always make a sound.
+Alerts are silent by default. People who want a ping react with that alert's emoji in #alerts-setup, which gives them its role; only they are mentioned and notified. For this, **Server Settings** → **Engagement** → **Default Notification Settings** has to be **Only @mentions**; `/setup` checks it. Wishlist pings always make a sound.
 
-**Squads.** People press buttons in #lfg-roles to pick what they like to run. Each one gives them a role, which opens its hidden channel, such as #lfg-relics; pressing it again hides the channel. A click posts nothing; **My picks** shows privately what someone has on, and removes itself after a few seconds. Anyone can tag these roles in a message, like `LF3 Archon Hunt @LFG Weeklies`, or use `/lfg`. The server owner and admins always see every channel.
+**Squads.** People react with emoji in #lfg-roles to pick what they like to run. Each one gives them a role; taking the reaction back removes it. Everyone looks for squads in #lfg, where a role ping reaches only the people who picked it. Discord highlights everyone's own reactions for them. The bot looks every few seconds and makes the roles match the reactions, so giving someone one of these roles by hand doesn't last. Only people with Member, Aeon or Emanator get them. Anyone can tag these roles in a message, like `LF3 Archon Hunt @LFG Weeklies`, or use `/lfg`.
 
 **Joining.** Newcomers see only #welcome and #announcements. They read the rules, press **Apply to join** and give their Warframe name. The application lands in #applications, where an Aeon or Emanator clicks **Approve** (gives Member and Trailblazer) or **Reject** (gives Guest).
 
@@ -108,11 +107,11 @@ You need one secret, the bot token. Treat it like a password: it goes from Disco
 **4. Invite the bot**
 
 1. In the Worker's **Settings** → **Domains & Routes**, open its `workers.dev` address. The page shows how the setup is going.
-2. Within 5 minutes it shows an invite link. Open it, pick Planarcadia and approve. The bot asks for four permissions: View Channels, Send Messages, Embed Links and Manage Roles.
+2. Within 5 minutes it shows an invite link. Open it, pick Planarcadia and approve. The bot asks for six permissions: View Channels, Send Messages, Embed Links, Add Reactions, Read Message History and Manage Roles.
 
 **5. Let it into the private channels**
 
-1. In Discord, right-click the **Alerts** category → **Edit Category** → **Permissions** → add the bot's role, and allow **View Channel**, **Send Messages** and **Embed Links**. In #welcome's own permissions, allow the bot's role **Send Messages**.
+1. In Discord, right-click the **Alerts** category → **Edit Category** → **Permissions** → add the bot's role, and allow **View Channel**, **Send Messages** and **Embed Links**. In #welcome's own permissions, allow the bot's role **Send Messages**. In #lfg's, allow the same three as for Alerts.
 2. In **Server Settings** → **Roles**, drag the bot's role to just below Emanator. Discord only lets a bot give out roles below its own.
 3. In the same place, open the bot's role and turn on **Manage Channels**. It needs that only for `/setup`, so you can turn it off again afterwards.
 
@@ -121,7 +120,7 @@ You need one secret, the bot token. Treat it like a password: it goes from Disco
 1. Copy the Worker's `workers.dev` address.
 2. In the Discord Developer Portal, open your application → **General Information**, paste it into **Interactions Endpoint URL** and save. Discord tests it on the spot, so if it saves, it works.
 
-The bot registers its own slash commands, so there's nothing to run for that. Run `/setup` once: it creates the squad, alert and application channels and their roles, and lists anything left to do.
+The bot registers its own slash commands, so there's nothing to run for that. Run `/setup` once: it creates #lfg-roles, the alert and application channels and the roles, and lists anything left to do.
 
 ### If something's off
 

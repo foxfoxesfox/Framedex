@@ -55,7 +55,7 @@ export async function getSetup(env, refresh = false, force = false) {
   if (!guild) setup.missing.push(`the ${GUILD} server (invite the bot)`);
   else {
     const [channels, roles] = await Promise.all([rest(env, 'GET', `/guilds/${guild.id}/channels`), rest(env, 'GET', `/guilds/${guild.id}/roles`)]);
-    for (const [k, name] of [...Object.entries(CHANNELS), ...LFG.map(k => [k.role, k.channel])]) {
+    for (const [k, name] of Object.entries(CHANNELS)) {
       const c = channels.find(c => (c.type === 0 || c.type === 5) && norm(c.name) === norm(name));
       if (c) setup.channels[k] = c.id; else setup.missing.push(`#${name}`);
     }

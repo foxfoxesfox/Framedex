@@ -4,6 +4,7 @@
 import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, MEMBER_ROLE, OFFICER_ROLES, PING_ROLES, RANKS, RANK_ASK_DAYS, RULES, SITE, START_RANK } from '../config.js';
 import { norm } from './framedex.js';
 import { EPHEMERAL, fit, getApp, getSetup, isAdmin, rest } from './discord.js';
+import { PICKS, reactionPath } from './picks.js';
 import { span } from './ranks.js';
 
 const VIEW = 1 << 10, SEND = 1 << 11, EMBED = 1 << 14, MANAGE_CHANNELS = 1n << 4n;
@@ -13,12 +14,12 @@ const button = (custom_id, label, style = 2) => ({ type: 2, custom_id, label, st
 const rows = list => Array.from({ length: Math.ceil(list.length / 5) }, (_, n) => ({ type: 1, components: list.slice(n * 5, n * 5 + 5) }));
 
 const lfgPanel = () => ({
-  embeds: [{ title: 'Find a squad', color: 0xb78cff, description: `Press what you like to run. Each one opens its own channel and pings you when someone needs people. Press it again to turn it off. **My picks** shows what you have on.\n\n${LFG.map(k => `**${k.name}** · ${k.what}`).join('\n')}\n\n**Need people?** Tag the role in a message, like \`LF3 Archon Hunt @LFG Weeklies\`, or use \`/lfg\`.` }],
-  components: rows([...LFG.map(k => button(`role:${k.role}`, k.name)), button('mine:lfg', 'My picks', 1)]),
+  embeds: [{ title: 'Find a squad', color: 0xb78cff, description: `React with what you like to run. You’re pinged in #${CHANNELS.lfg} when someone needs people for it. Click it again to turn it off.\n\n${LFG.map(k => `${k.emoji} **${k.name}** · ${k.what}`).join('\n')}\n\nYour own picks stay highlighted. A change takes a few seconds.\n\n**Need people?** Tag the role in #${CHANNELS.lfg}, like \`LF3 Archon Hunt @LFG Weeklies\`, or use \`/lfg\`.` }],
+  components: [], // older versions had buttons
 });
-export const alertsPanel = () => ({
-  embeds: [{ title: 'Alert pings', color: 0xff3d8b, description: `Everyone can read the alert channels, and they stay silent. Press an alert to be pinged for it, and again to stop. **My picks** shows what you have on.\n\n${Object.entries(PING_ROLES).map(([name, what]) => `**${name}** · ${what}`).join('\n')}` }],
-  components: rows([...Object.keys(PING_ROLES).map(name => button(`role:${name}`, name)), button('mine:alerts', 'My picks', 1)]),
+const alertsPanel = () => ({
+  embeds: [{ title: 'Alert pings', color: 0xff3d8b, description: `Everyone can read the alert channels, and they stay silent. React to an alert to be pinged for it, and click it again to stop.\n\n${Object.entries(PING_ROLES).map(([name, { emoji, what }]) => `${emoji} **${name}** · ${what}`).join('\n')}\n\nYour own picks stay highlighted. A change takes a few seconds.` }],
+  components: [],
 });
 // lowest rank first, the way people climb them
 const howTo = r => (r.name === GUEST_ROLE ? 'where everyone starts, until their application is approved' : r.name === START_RANK ? 'as soon as you’re approved'
@@ -84,19 +85,17 @@ export async function buildServer(i, env) {
     }
   } else problems.push('I can’t see the Alerts category, so I didn’t add alert channels. Give my role View Channel there.');
 
-  // squads: hidden from everyone except the people who picked that role
+  // squads: members read #lfg-roles and pick there. #lfg itself is made by hand, since the bot can’t tell a missing channel from a hidden one
   const member = role(MEMBER_ROLE);
-  if (!member) problems.push(`There’s no ${MEMBER_ROLE} role, so I left out the squad channels.`);
+  if (!member) problems.push(`There’s no ${MEMBER_ROLE} role, so I left out #${CHANNELS.lfgRoles}.`);
   else {
     const category = await create('LFG', { permission_overwrites: [everyone(VIEW | SEND), me] }, 4);
     if (category) {
       await create(CHANNELS.lfgRoles, { parent_id: category.id, permission_overwrites: [everyone(VIEW | SEND), allow(member.id, 0, VIEW), ...officers(VIEW), me] });
-      for (const k of LFG) {
-        const r = role(k.role);
-        if (r) await create(k.channel, { parent_id: category.id, topic: `Squads for ${k.what}`, permission_overwrites: [everyone(VIEW | SEND), allow(r.id, 0, VIEW | SEND), me] });
-      }
     }
   }
+
+  if (!channel(CHANNELS.lfg)) problems.push(`I can’t see #${CHANNELS.lfg}. Open its settings → Permissions, add my role, and allow **View Channel**, **Send Messages** and **Embed Links**. If it doesn’t exist yet, create it first. Then run \`/setup\` again.`);
 
   // the rank guide sits with #welcome: everyone reads it, only the bot writes
   if (!channel(CHANNELS.ranks)) {
@@ -115,17 +114,31 @@ export async function buildServer(i, env) {
   if (!channel(CHANNELS.welcome)) problems.push(`I can’t see #${CHANNELS.welcome}, so I didn’t post the application button.`);
 
   const setup = await getSetup(env, true, true), panels = (await env.KV.get('panels', 'json')) || {};
+  const reactions = {};
   for (const [key, id, message] of [['join', setup.channels.welcome, joinPanel()], ['lfg', setup.channels.lfgRoles, lfgPanel()], ['alerts', setup.channels.alertsSetup, alertsPanel()], ['ranks', setup.channels.ranks, ranksPanel()]]) {
     if (id) await step(`Message in <#${id}>`, async () => {
-      try { panels[key] = await post(env, id, panels[key], message); } catch (err) {
+      try { [panels[key], reactions[key]] = await post(env, id, panels[key], message); } catch (err) {
         if (err.status !== 403) throw err; // a read-only channel, like #welcome: an admin has to let the bot in
         problems.push(`I can’t post in <#${id}>. Open its settings → Permissions, add my role, allow **Send Messages**, and run \`/setup\` again.`);
       }
     });
   }
   await env.KV.put('panels', JSON.stringify(panels));
-  // older copies of those messages. On a run that creates a lot this waits, because of the 50 requests
-  if (made.length < 12) {
+  // on a run that creates a lot, the emoji and the clean-up wait for the next one, because of the 50 requests
+  if (made.length >= 12) { if (!later) problems.push('That was a lot to create at once. Run `/setup` once more to add the emoji.'); } else {
+    // the emoji people click. Discord allows about four new ones a second
+    for (const [key, picks] of Object.entries(PICKS)) {
+      const missing = reactions[key] ? picks.filter(p => !reactions[key].some(r => r.me && r.emoji.name === p.emoji)) : [];
+      try {
+        for (const { emoji } of missing) {
+          await rest(env, 'PUT', `${reactionPath(panels[key], emoji)}/@me`);
+          await new Promise(r => setTimeout(r, env.WAIT ?? 300));
+        }
+      } catch (err) {
+        problems.push(err.status === 403 ? `I can’t add the emoji in <#${panels[key].channel}>. Open its settings → Permissions, add my role, allow **Add Reactions** and **Read Message History**, and run \`/setup\` again.` : `Emoji in <#${panels[key].channel}>: ${err.message}`);
+      }
+    }
+    // older copies of those messages
     const old = [];
     for (const { channel, id } of Object.values(panels)) {
       const list = await step(`Old messages in <#${channel}>`, () => rest(env, 'GET', `/channels/${channel}/messages?limit=50`));
@@ -152,10 +165,10 @@ export async function buildServer(i, env) {
   ], 1900));
 }
 
-// one standing message per panel: changed in place, or posted again if someone deleted it
+// one standing message per panel: changed in place, or posted again if someone deleted it. Also returns its reactions
 async function post(env, channel, old, message) {
   if (old?.channel === channel) {
-    try { await rest(env, 'PATCH', `/channels/${channel}/messages/${old.id}`, message); return old; } catch (err) { if (err.status !== 404) throw err; }
+    try { return [old, (await rest(env, 'PATCH', `/channels/${channel}/messages/${old.id}`, message)).reactions || []]; } catch (err) { if (err.status !== 404) throw err; }
   }
-  return { channel, id: (await rest(env, 'POST', `/channels/${channel}/messages`, { ...message, allowed_mentions: { parse: [] } })).id };
+  return [{ channel, id: (await rest(env, 'POST', `/channels/${channel}/messages`, { ...message, allowed_mentions: { parse: [] } })).id }, []];
 }

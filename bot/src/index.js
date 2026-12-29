@@ -1,10 +1,11 @@
-// The Worker's two entrances: Discord calls fetch() for every command and button, and Cloudflare calls scheduled() every 5 minutes.
+// The Worker's two entrances: Discord calls fetch() for every command and button, and Cloudflare calls scheduled() on the times in wrangler.toml.
 import { autocomplete, route } from './commands.js';
 import { runAlerts } from './alerts.js';
 import { getApp, verify } from './discord.js';
+import { syncPicks } from './picks.js';
 
-// View Channels, Send Messages, Embed Links, Manage Roles: nothing more
-const PERMISSIONS = (1 << 10) | (1 << 11) | (1 << 14) | (1 << 28);
+// View Channels, Send Messages, Embed Links, Add Reactions, Read Message History, Manage Roles: nothing more
+const PERMISSIONS = (1 << 10) | (1 << 11) | (1 << 14) | (1 << 6) | (1 << 16) | (1 << 28);
 const json = data => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
 
 export default {
@@ -30,11 +31,10 @@ export default {
 
   async scheduled(event, env, ctx) {
     if (!env.DISCORD_TOKEN) return console.log('No DISCORD_TOKEN secret yet.');
-    ctx.waitUntil(runAlerts(env));
+    ctx.waitUntil(event.cron === '* * * * *' ? syncPicks(env) : runAlerts(env));
   },
 };
 
-const BRIEF = 8000; // how long a short reply stays, in milliseconds
 // fills in the reply that shows as "thinking…"
 async function answer(i, later, env) {
   let data;
@@ -42,16 +42,12 @@ async function answer(i, later, env) {
     console.error(err);
     data = { content: 'That didn’t work. Try again in a minute.' };
   }
-  if (!data) return; // nothing to say
-  const { flags, brief, ...message } = data; // whether a reply is private was settled when it started
+  const { flags, ...message } = data; // whether a reply is private was settled when it started
   const reply = `https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}/messages/@original`;
   const res = await fetch(reply, {
     method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ allowed_mentions: { parse: [] }, ...message }),
   });
-  if (!res.ok) return console.error('Reply failed', res.status, await res.text());
-  if (!brief) return;
-  await new Promise(r => setTimeout(r, env.BRIEF ?? BRIEF)); // waiting costs no CPU time
-  await fetch(reply, { method: 'DELETE' }); // already dismissed is fine too
+  if (!res.ok) console.error('Reply failed', res.status, await res.text());
 }
 
 // opening the Worker's address in a browser shows how the setup is going (nothing secret)

@@ -6,7 +6,8 @@ workers_dev = true
 preview_urls = false
 
 [triggers]
-crons = ["*/5 * * * *"]
+# every 5 minutes: alerts and ranks. Every minute: the reactions people pick their roles with
+crons = ["*/5 * * * *", "* * * * *"]
 
 # remembers what was already posted, and the wishlists. Cloudflare creates it on the first deploy, so there's no id here
 [[kv_namespaces]]

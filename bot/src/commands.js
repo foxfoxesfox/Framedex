@@ -1,14 +1,14 @@
 // Slash commands, their autocomplete, and the buttons under the bot's messages.
-import { LFG, OFFICER_ROLES, PING_ROLES, SITE, WISH_HOURS, WISH_MAX } from '../config.js';
+import { CHANNELS, LFG, SITE, WISH_HOURS, WISH_MAX } from '../config.js';
 import {
   REFINES, baroHere, byId, farm, farmRoute, findByName, fisMission, fisWhere, fmt, howToGet, isFounders, isOwnBlueprint, itemURL, link, liveSources, loadWorld,
   norm, openCount, openFissures, openFor, partOf, plat, priceDay, pricedBySlug, prices, rankedRelics, relicTier, relicValue, rewardDucats, rewardPlat, rewardRarity, search, searchPriced, setVsParts,
   sortDrops, status, topReward, wsStale,
 } from './framedex.js';
-import { EPHEMERAL, escMd, fit, getSetup, isOfficer, rest, ts } from './discord.js';
+import { EPHEMERAL, escMd, fit, getSetup, rest, ts } from './discord.js';
 import { applyClick, decide, formSent } from './members.js';
 import { rankClick } from './ranks.js';
-import { alertsPanel, buildServer } from './setup.js';
+import { buildServer } from './setup.js';
 
 const IMG = 'https://cdn.warframestat.us/img/';
 const COLOR = { warframe: 0xff3d8b, primary: 0xffd23f, secondary: 0xff9f43, melee: 0x2de2e6, archwing: 0xb78cff, companion: 0x8be04e, mod: 0x2de2e6, arcane: 0xb78cff, relic: 0xffd23f, resource: 0xc9c0ea };
@@ -37,7 +37,6 @@ export const COMMANDS = [
     { type: SUB, name: 'remove', description: 'Take a relic off your list', options: [text('relic', 'A relic on your list', { autocomplete: true })] },
     { type: SUB, name: 'list', description: 'Show your list' },
   ] },
-  { name: 'roles', description: 'Officers: post the buttons that turn alert pings on and off' },
   { name: 'setup', description: 'Admins: create the bot’s channels and roles, and post its messages', default_member_permissions: '8' },
 ].map(c => ({ type: 1, ...c }));
 
@@ -204,8 +203,8 @@ function squad(title, ids, size) {
   };
 }
 async function lfg({ type, mission, slots = 3 }, user, env) {
-  const setup = await getSetup(env), kind = LFG.find(k => k.name === type), ch = setup.channels[kind?.role], role = setup.roles[kind?.role];
-  if (!ch) return whisper(`I can’t find ${kind ? `#${kind.channel}` : 'that kind of run'}. An admin can fix that with \`/setup\`.`);
+  const setup = await getSetup(env), kind = LFG.find(k => k.name === type), ch = setup.channels.lfg, role = setup.roles[kind?.role];
+  if (!ch) return whisper(`I can’t see #${CHANNELS.lfg}. An admin can run \`/setup\` to find out why.`);
   await rest(env, 'POST', `/channels/${ch}/messages`, {
     content: role ? `<@&${role}>` : undefined, allowed_mentions: { parse: [], roles: role ? [role] : [] }, ...squad(escMd(mission.trim()).slice(0, 250), [user], slots + 1),
   });
@@ -226,34 +225,6 @@ function lfgClick(action, host, size, user, message) {
   }
   if (!ids.includes(user)) return no('You’re not in this squad.');
   return update(squad(title, ids.filter(id => id !== user), size));
-}
-
-// ---------- picks: one click turns a squad or an alert on or off ----------
-async function rolesPanel(member, env) {
-  const { roles } = await getSetup(env);
-  return isOfficer(member, roles) ? alertsPanel() : whisper(`Only ${OFFICER_ROLES.join(' or ')} can post the alert buttons.`);
-}
-// a click only changes the role: nothing is posted, unless it didn't work
-async function roleClick(name, i, env) {
-  // not an ordinary reply: that would overwrite the panel everyone uses
-  const tell = content => fetch(`https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(whisper(content)),
-  });
-  try {
-    const { roles, guild } = await getSetup(env);
-    const id = (LFG.some(k => k.role === name) || Object.hasOwn(PING_ROLES, name)) && roles[name];
-    if (!id) return void await tell(`I can’t find the ${escMd(name)} role. Let an officer know.`);
-    await rest(env, i.member.roles.includes(id) ? 'DELETE' : 'PUT', `/guilds/${guild}/members/${i.member.user.id}/roles/${id}`);
-  } catch (err) {
-    console.error(err);
-    await tell(err.status === 403 ? 'I’m not allowed to change that role. An admin needs to drag my role above it in Server Settings → Roles.' : 'That didn’t work. Try again in a minute.');
-  }
-}
-// a shared button looks the same to everyone, so "My picks" shows what's on, privately, and then removes itself
-async function myPicks(what, i, env) {
-  const { roles } = await getSetup(env), has = role => i.member.roles.includes(roles[role]);
-  const list = what === 'lfg' ? LFG.map(k => [k.name, has(k.role)]) : Object.keys(PING_ROLES).map(name => [name, has(name)]);
-  return { ...whisper(`**Your ${what === 'lfg' ? 'squads' : 'alerts'}**\n${list.map(([name, on]) => `${on ? '✅' : '⬜'} ${name}`).join('\n')}`), brief: true };
 }
 
 // ---------- relic wishlist: one key per person and relic, so two changes at once can't undo each other ----------
@@ -298,8 +269,6 @@ export async function route(i, env) {
   if (i.type === 5) return { later: () => formSent(i, env), ephemeral: true }; // the only form is the application
   if (i.type === 3) {
     const [kind, a, b, c] = i.data.custom_id.split(':');
-    if (kind === 'role') return { update: true, later: () => roleClick(a, i, env) };
-    if (kind === 'mine') return { later: () => myPicks(a, i, env), ephemeral: true };
     if (kind === 'lfg') return { now: lfgClick(a, b, Number(c), i.member.user.id, i.message) };
     if (kind === 'join' && a === 'apply') return { now: applyClick(i, env) };
     if (kind === 'join' && (a === 'yes' || a === 'no')) return decide(a === 'yes', b, i, env);
@@ -317,7 +286,6 @@ export async function route(i, env) {
     case 'baro': return { later: baro };
     case 'lfg': return { later: () => lfg(args, user, env), ephemeral: true };
     case 'wish': return { later: () => wish(options[0].name, options[0].options?.[0]?.value, user, env), ephemeral: true };
-    case 'roles': return now(rolesPanel(i.member, env));
     case 'setup': return { later: () => buildServer(i, env), ephemeral: true };
     default: return { now: { type: 4, data: whisper('I don’t know that command. Try again in a few minutes.') } };
   }

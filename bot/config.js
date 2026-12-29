@@ -11,23 +11,24 @@ export const CHANNELS = {
   arbitration: 'arbitration',
   alertsSetup: 'alerts-setup', // where people choose which alerts ping them
   lfgRoles: 'lfg-roles', // where people pick their squad types
+  lfg: 'lfg', // where everyone looks for a squad, and where /lfg posts
   welcome: 'welcome', // where newcomers read the rules and apply
   ranks: 'ranks', // the guide to ranking up
   applications: 'applications', // where Officers approve or reject them
 };
 
-// squad types for /lfg. Each one gets a role ("LFG Relics") and a channel (#lfg-relics) that only people with the role see.
-// To add one, add a line here, deploy, and run /setup again
+// squad types for /lfg. Each one gets a role ("LFG Relics") that people tag in #lfg to ping whoever picked it.
+// To add one, add a line here, deploy, and run /setup again. People pick them by reacting with the emoji in #lfg-roles
 export const LFG = [
-  { name: 'Relics', what: 'Void Fissures and sharing relics' },
-  { name: 'Bosses', what: 'Eidolons, Profit-Taker, the Exploiter Orb and other bosses' },
-  { name: 'Weeklies', what: 'Archon Hunt, Netracells and Archimedeas' },
-  { name: 'Steel Path', what: 'Steel Path missions and the Circuit' },
-  { name: 'Endless', what: 'Arbitrations, Sanctuary Onslaught and long survivals' },
-  { name: 'Liches', what: 'Kuva Liches, Sisters, Codas and Railjack' },
-  { name: 'Farming', what: 'resources, credits and levelling gear' },
-  { name: 'Help', what: 'quests, the star chart, or anything you’re stuck on' },
-].map(k => ({ ...k, role: `LFG ${k.name}`, channel: `lfg-${k.name.toLowerCase().replace(/ /g, '-')}` }));
+  { name: 'Relics', emoji: '🔮', what: 'Void Fissures and sharing relics' },
+  { name: 'Bosses', emoji: '👹', what: 'Eidolons, Profit-Taker, the Exploiter Orb and other bosses' },
+  { name: 'Weeklies', emoji: '📅', what: 'Archon Hunt, Netracells and Archimedeas' },
+  { name: 'Steel Path', emoji: '💀', what: 'Steel Path missions and the Circuit' },
+  { name: 'Endless', emoji: '⏳', what: 'Arbitrations, Sanctuary Onslaught and long survivals' },
+  { name: 'Liches', emoji: '👑', what: 'Kuva Liches, Sisters, Codas and Railjack' },
+  { name: 'Farming', emoji: '💎', what: 'resources, credits and levelling gear' },
+  { name: 'Help', emoji: '❓', what: 'quests, the star chart, or anything you’re stuck on' },
+].map(k => ({ ...k, role: `LFG ${k.name}` }));
 
 // joining: approved people get the first role, rejected ones the second
 export const MEMBER_ROLE = 'Member'; // opens the clan channels, whatever someone's rank is
@@ -41,14 +42,14 @@ export const RULES = [
   'No spam or self-promotion.',
 ];
 
-// alerts are silent unless someone turns their ping on in #alerts-setup, which gives them one of these roles.
+// alerts are silent unless someone reacts with their emoji in #alerts-setup, which gives them one of these roles.
 // Only the people with the role are notified
 export const PING_ROLES = {
-  Baro: 'Baro Ki’Teer has arrived',
-  Sortie: 'the new Sortie, every day',
-  'Archon Hunt': 'the new Archon Hunt, every week',
-  Arbitration: 'the new Arbitration, every hour',
-  'Steel Path': 'a new Steel Path Omnia fissure',
+  Baro: { emoji: '🛒', what: 'Baro Ki’Teer has arrived' },
+  Sortie: { emoji: '🎯', what: 'the new Sortie, every day' },
+  'Archon Hunt': { emoji: '🏹', what: 'the new Archon Hunt, every week' },
+  Arbitration: { emoji: '🏆', what: 'the new Arbitration, every hour' },
+  'Steel Path': { emoji: '💀', what: 'a new Steel Path Omnia fissure' },
 };
 // the clan's ranks, named as in the game, highest first. They're titles: only the ones in OFFICER_ROLES can do more.
 // /setup creates the others, in this order.
@@ -73,7 +74,7 @@ export const CONTRIBUTIONS = [
   'Helping newer members with quests, bosses and gear',
   'Being around: playing with the clan and talking here',
 ];
-// who may decide on applications and use /roles (server admins always can)
+// who may decide on applications and promotions (server admins always can)
 export const OFFICER_ROLES = ['Aeon', 'Emanator'];
 
 // Steel Path fissures open all day long, so only these tiers ping, and at most once per this many hours
