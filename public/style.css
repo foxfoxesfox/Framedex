@@ -184,6 +184,8 @@ body.live .more-live { display: none; }
 @keyframes flash { 0%, 40% { box-shadow: 0 0 0 2px var(--yellow); } 100% { box-shadow: 0 0 0 2px transparent; } }
 /* ---------- live pages: a world or activity, its timer, and a departures board of what's next ---------- */
 .cap { text-transform: capitalize; }
+/* wide screens: the trail is the way back, so the button would say "Live now" twice */
+@media (min-width: 961px) { .live-crumbs { min-height: 44px; } .live-crumbs .detail-close { display: none; } }
 .live-head h2 { margin-bottom: 4px; }
 .head-now { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 16px 0 8px; font-weight: 500; }
 .head-now b { font-size: var(--fs-page); font-weight: 600; line-height: 40px; }
@@ -203,7 +205,6 @@ body.live .more-live { display: none; }
 .facts-list li:last-child { padding-bottom: 0; }
 .facts-list a { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
 .states .badge { margin-left: 4px; }
-.marquee + .stale-note { margin-top: 12px; }
 .card-more a { display: inline-flex; align-items: center; gap: 4px; }
 a.cycle { text-decoration: none; }
 a.cycle:hover .where { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
@@ -539,7 +540,11 @@ p { text-wrap: pretty; }
 .live-title h2, .page-title { font: 400 var(--fs-page)/1.2 var(--marquee); }
 .live-title span { color: var(--muted); font-size: var(--fs-meta); }
 .cycles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
-.cycle { padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+/* lines only between rows; an odd last world takes the whole row */
+.cycle { padding: 12px 0; }
+.cycle:nth-child(-n + 2) { padding-top: 0; }
+.cycle:nth-child(n + 3) { border-top: 1px solid var(--line-soft); }
+.cycle:last-child:nth-child(odd) { grid-column: 1 / -1; padding-bottom: 0; }
 .cycle .where { color: var(--muted); font-size: var(--fs-meta); }
 /* cycle states are plain words: yellow is kept for scores and cyan for "live" */
 .cycle .state { font: 600 var(--fs-title)/1.4 var(--body); text-transform: capitalize; color: var(--text); }
@@ -575,6 +580,7 @@ p { text-wrap: pretty; }
 .list li > b { font-weight: 600; }
 .list .node { color: var(--muted); font-size: var(--fs-meta); }
 .list .sub { color: var(--text-2); font-size: var(--fs-meta); margin-top: 2px; }
+.list .sub.muted { color: var(--muted); }
 
 .baro-inv { list-style: none; margin: 0; padding: 0; font-size: var(--fs-ui); }
 .baro-inv small { font-size: var(--fs-micro); }
@@ -724,6 +730,8 @@ p { text-wrap: pretty; }
   /* days to seconds on one line */
   .head-now .flap { width: 24px; height: 36px; font-size: 22px; line-height: 36px; }
   .head-now .u { margin: 0 6px 0 1px; }
+  /* "Grineer 2h 05m 09s" fills the line; "left" is still read out */
+  .head-now b ~ span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* weekly rows hold long lists of names, so the timer moves under the date */
   .departures .weekly { grid-template-columns: 100px minmax(0, 1fr); grid-template-rows: auto 1fr; row-gap: 4px; align-items: start; }
   .departures .weekly .hs-name { grid-column: 2; grid-row: 1 / span 2; }

@@ -1384,6 +1384,10 @@ function timeline(w, n = 6) {
   for (let k = 0; k < n; k++) { const start = end; step(); out.push({ state: states[i], start, end }); }
   return out;
 }
+const capital = s => s.replace(/^\w/, c => c.toUpperCase());
+// a state in the middle of a sentence: night and cold are plain words; moods, factions, Fass and Vome are names
+const stateName = s => (/^(day|night|warm|cold)$/.test(s) ? s : capital(s));
+const nextState = key => timeline(WORLDS[key], 1)[1]?.state || '';
 const clock = t => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const dayName = t => (new Date(t).toDateString() === new Date().toDateString() ? 'Today' : new Date(t).toDateString() === new Date(Date.now() + DAY).toDateString() ? 'Tomorrow' : new Date(t).toLocaleDateString(undefined, t - Date.now() < 6 * DAY ? { weekday: 'long' } : { day: 'numeric', month: 'short' }));
 const spell = min => { const m = Math.floor(min), s = Math.round((min - m) * 60), h = Math.floor(m / 60); return [h && `${h}h`, m % 60 && `${m % 60}m`, s && `${s}s`].filter(Boolean).join(' '); };
@@ -1391,18 +1395,22 @@ const spell = min => { const m = Math.floor(min), s = Math.round((min - m) * 60)
 const departures = (all, small = 'your local time') => { const rows = all.filter(r => new Date(r.at) > Date.now()); return !rows.length ? '' : `<div class="card"><h2>What’s next <small>${small}</small></h2><ol class="hiscore departures">
   ${rows.map(r => `<li${r.weekly ? ' class="weekly"' : ''}><span class="dep-at">${r.weekly ? esc(dayName(r.at)) : `${esc(clock(r.at))}<small>${esc(dayName(r.at))}</small>`}</span><span class="hs-name">${r.name}${r.sub ? `<small>${r.sub}</small>` : ''}</span><span class="hs-score">${flapCd(new Date(r.at).toISOString())}</span></li>`).join('')}</ol></div>`; };
 const facts = (title, xs) => `<div class="card"><h2>${title}</h2><ul class="facts-list">${xs.filter(Boolean).map(x => `<li>${x}</li>`).join('')}</ul></div>`;
+const essence = (title, rows) => `<div class="card"><h2>${title}</h2><ul class="drops flat">${rows.map(([what, n]) => `<li><span class="loc">${what}</span><span class="ch"><b>${fmt(n)}</b> essence</span></li>`).join('')}</ul></div>`;
 // "Earth/Cetus (Level 10 - 30 Cetus Bounty)" → "Cetus Bounty, level 10–30"
 function dropLabel(n) {
   const m = n.match(/\(Level\s+(\d+) - (\d+) (.+)\)$/);
-  if (!m) return n.replace(/^[^/]+\//, '');
+  // the Circuit's tables: "Duviri/Endless: Tier 1 (Hard)" → "Tier 1, Steel Path"
+  const c = n.match(/^Duviri\/Endless: (.+) \((Hard|Normal)\)$/);
+  if (c) return `${capital(c[1].toLowerCase())}, ${c[2] === 'Hard' ? 'Steel Path' : 'normal'}`;
+  if (!m) return n.replace(/^[^/]+\//, '').replace(/^(.+) \(\1\)$/, '$1');
   return `${m[3].replace('PROFIT-TAKER - PHASE', 'Profit-Taker, phase')}, level ${m[1] === m[2] ? m[1] : `${m[1]}–${m[2]}`}`;
 }
 function dropsCard(re) {
   const level = l => +(l.n.match(/Level\s+(\d+)/) || [])[1] || 999;
-  const rows = state.locs.filter(l => re.test(l.n)).sort((a, b) => level(a) - level(b) || a.n.localeCompare(b.n)).map(l => `<li><span class="loc"><a href="#/loc/${esc(l.id)}">${esc(dropLabel(l.n))}</a></span></li>`);
+  const rows = state.locs.filter(l => re.test(l.n)).sort((a, b) => level(a) - level(b) || dropLabel(a.n).localeCompare(dropLabel(b.n))).map((l, _, all) => `<li><span class="loc"><a href="#/loc/${esc(l.id)}">${all.length > 1 ? esc(dropLabel(l.n)) : 'Every reward and its chance'}</a></span></li>`);
   if (!rows.length) return '';
   const list = xs => `<ul class="drops flat">${xs.join('')}</ul>`;
-  return `<div class="card"><h2>What you can get <small>drops and their odds</small></h2>${list(rows.slice(0, 8))}${rows.length > 8 ? `<details class="more-list"><summary>${rows.length - 8} more ${rows.length === 9 ? 'place' : 'places'}</summary>${list(rows.slice(8))}</details>` : ''}</div>`;
+  return `<div class="card"><h2>What you can get${rows.length > 1 ? ' <small>drops and their odds</small>' : ''}</h2>${list(rows.slice(0, 8))}${rows.length > 8 ? `<details class="more-list"><summary>${rows.length - 8} more ${rows.length === 9 ? 'place' : 'places'}</summary>${list(rows.slice(8))}</details>` : ''}</div>`;
 }
 // the same card the live panel shows, without its link to this page
 function cardFrom(sec, title) {
@@ -1418,8 +1426,8 @@ const ACTIVITIES = {
   baro: () => {
     const b = ws.voidTrader; if (!b) return null;
     const here = new Date(b.activation) <= Date.now() && new Date(b.expiry) > Date.now(), first = +new Date(b.activation);
-    return { name: 'Baro Ki’Teer', sub: esc(b.location), until: here ? b.expiry : b.activation, left: here ? 'until he leaves' : 'until he arrives',
-      cards: [cardFrom('baro', here ? 'His stock' : 'This visit'), departures([0, 1, 2, 3].slice(here ? 1 : 0).slice(0, 3).map(k => ({ at: first + k * 2 * WEEK, name: 'Baro arrives', sub: k ? 'If he keeps to every two weeks' : esc(b.location) }))),
+    return { name: 'Baro Ki’Teer', sub: `${here ? 'At' : 'Lands at'} ${esc(b.location)}`, until: here ? b.expiry : b.activation, left: here ? 'left' : 'to go',
+      cards: [here ? cardFrom('baro', 'His stock') : '<div class="card"><h2>His stock</h2><p style="margin:0">The list shows up here once he lands</p></div>', departures([0, 1, 2, 3].slice(here ? 1 : 0).slice(0, 3).map(k => ({ at: first + k * 2 * WEEK, name: 'Baro arrives', sub: k ? 'If he keeps to every two weeks' : esc(b.location) }))),
         facts('How it works', ['He visits a relay every two weeks and stays 48 hours.', 'He takes ducats and credits. You get ducats by trading in Prime parts at the ducat kiosk in any relay.', '<a href="#/farm">Farm now</a> can rank relics by ducats.'])] };
   },
   alerts: () => ({ name: 'Alerts', sub: 'Limited-time missions with a set reward', cards: [cardFrom('alerts', 'Running now') || '<div class="card"><p style="margin:0">No alerts running right now.</p></div>', facts('What’s next', ['The game data only lists alerts once they’ve started, so upcoming ones can’t be shown.'])] }),
@@ -1446,7 +1454,7 @@ const ACTIVITIES = {
     if (!ch.length) return null;
     const hard = weeksAfter(INCARNON_WEEKS, pick('hard'), 4), frames = weeksAfter(FRAME_WEEKS, pick('normal'), 4), at = ws.archonHunt?.expiry;
     const rows = at ? [0, 1, 2, 3].map(k => ({ at: +new Date(at) + k * WEEK, weekly: true, name: hard[k] ? names(hard[k]) : names(frames[k] || []), sub: hard[k] && frames[k] ? `Normal: ${names(frames[k])}` : '' })).filter(r => r.name) : [];
-    return { name: 'The Circuit', sub: 'Incarnon Genesis and Warframe parts', until: at, left: 'left this week',
+    return { name: 'The Circuit', sub: 'Incarnon Genesis and Warframe parts', until: at, left: 'left',
       cards: [cardFrom('circuit', 'This week'), rows.length ? departures(rows, 'Steel Path Incarnons, then Warframes') : '',
         facts('How it works', ['Steel Path: pick two of the five Incarnon Genesis adapters each week. The first comes at tier 5, the second at tier 10.', 'Normal: pick one Warframe. Its parts come at tiers 2, 5 and 8, and the main blueprint at tier 10.', 'Each tier pays out once a week. New choices arrive on Monday (00:00 UTC).']), dropsCard(/^Duviri\/|^Duviri Circuit$/)] };
   },
@@ -1455,9 +1463,9 @@ const ACTIVITIES = {
     const rot = s.rotation || [], k = rot.findIndex(r => r.name === s.currentReward.name), end = +new Date(s.expiry);
     const next = k < 0 ? [] : rot.slice(1).map((_, i) => ({ at: end + 1000 + i * WEEK, weekly: true, name: nameLink(rot[(k + 1 + i) % rot.length].name), sub: `${rot[(k + 1 + i) % rot.length].cost} Steel Essence` }));
     return { name: 'Steel Path honors', sub: 'Teshin’s weekly offer, in any relay', until: s.expiry, left: 'left',
-      cards: [`<div class="card"><h2>This week</h2><p style="margin:0"><b>${nameLink(s.currentReward.name)}</b> for ${s.currentReward.cost} Steel Essence.</p></div>`, next.length ? departures(next, 'one offer a week') : '',
-        s.evergreens?.length ? `<div class="card"><h2>Always available</h2><ul class="drops flat">${s.evergreens.map(e => `<li><span class="loc">${nameLink(e.name)}</span><span class="ch"><b>${fmt(e.cost)}</b> essence</span></li>`).join('')}</ul></div>` : '',
-        facts('Earning Steel Essence', ['Steel Path Incursions: 6 missions a day, 5 each.', 'Acolytes in Steel Path missions: 2 each.', 'Clearing a whole planet on the Steel Path: 25.', 'Opening a relic in a Steel Path fissure: 1.'])] };
+      cards: [`<div class="card"><h2>This week</h2><p style="margin:0"><b>${nameLink(s.currentReward.name)}</b> for ${s.currentReward.cost} Steel Essence</p></div>`, next.length ? departures(next, 'one offer a week') : '',
+        s.evergreens?.length ? essence('Always available', s.evergreens.map(e => [nameLink(e.name), e.cost])) : '',
+        essence('Earning Steel Essence', [['Clearing a whole planet on the Steel Path', 25], ['Each Steel Path Incursion, 6 a day', 5], ['Each Acolyte in a Steel Path mission', 2], ['Each relic opened in a Steel Path fissure', 1]])] };
   },
 };
 const LIVE_PAGES = new Set([...Object.keys(WORLDS), ...Object.keys(ACTIVITIES)]);
@@ -1466,20 +1474,20 @@ function worldPage(key) {
   const w = WORLDS[key], t = timeline(w);
   if (!t.length) return null;
   const [now, next] = t, seen = [...new Set(t.map(x => x.state))];
-  return { name: w.name, sub: w.place, big: now.state, until: new Date(now.end).toISOString(), left: 'left', next: `Then ${next.state} at ${clock(next.start)}`,
+  return { name: w.name, sub: w.place, big: now.state, until: new Date(now.end).toISOString(), left: 'left', next: `Then ${stateName(next.state)} at ${clock(next.start)}`,
     cards: [departures(t.slice(1).map(x => ({ at: x.start, name: `<span class="cap">${x.state}</span>`, sub: `Lasts ${spell(w.order[x.state])}` }))),
       `<div class="card"><h2>What changes</h2><ul class="list states">${seen.map(s => `<li><b class="cap">${s}</b>${s === now.state ? ' <span class="badge avail">Now</span>' : ''}${w.does[s]().map(x => `<div class="sub">${x}</div>`).join('')}</li>`).join('')}</ul><p class="note">${w.noteHTML ? w.noteHTML() : w.note}</p></div>`,
       dropsCard(w.drops)] };
 }
-const liveCrumbs = name => `<div class="crumbs"><nav class="trail" aria-label="You are here"><a href="#/live">Live now</a><span aria-hidden="true">/</span><b>${name}</b></nav><a class="detail-close" href="#/live">${icon('back')} Live now</a></div>`;
+const liveCrumbs = name => `<div class="crumbs live-crumbs"><nav class="trail" aria-label="You are here"><a href="#/live">Live now</a><span aria-hidden="true">/</span><b>${name}</b></nav><a class="detail-close" href="#/live">${icon('back')} Live now</a></div>`;
 async function renderLivePage(key, view, quiet = false) {
   if (!ws) { showDetail(`${liveCrumbs('Loading…')}<div class="card"><p class="muted" style="margin:0">Loading live game data…</p></div>`, 'Framedex'); await liveReady; }
   if (view !== state.view) return;
   const p = ws && (WORLDS[key] ? worldPage(key) : ACTIVITIES[key]());
   const html = p ? `${liveCrumbs(p.name)}<div class="card marquee live-head" style="--hue:var(--cyan)"><h2>${p.name}</h2><div class="sub">${p.sub}</div>
     ${p.until ? `<div class="head-now">${p.big ? `<b class="cap">${p.big}</b>` : ''}${flapCd(p.until, true)}<span>${p.left}</span></div>` : ''}${p.next ? `<div class="sub">${p.next}</div>` : ''}</div>
-    ${wsStale() ? `<p class="stale-note">Game data from ${ago(wsAge())}, still checking for newer.</p>` : ''}${p.cards.join('')}
-    <p class="note">Game facts from the <a href="https://wiki.warframe.com">Warframe Wiki</a>.</p>`
+    ${p.cards.join('')}
+    <p class="note">${wsStale() ? `Game data from ${ago(wsAge())}, still checking for newer. ` : ''}Game facts from the <a href="https://wiki.warframe.com">Warframe Wiki</a>.</p>`
     : `${liveCrumbs('Not available')}<div class="card"><p style="margin:0">${ws ? 'The live game data doesn’t have this right now.' : 'Live game data didn’t load.'} It’s checked again every few minutes.</p></div>`;
   // the 5-minute refresh swaps the content without moving the page, closing folds or replaying anything
   if (quiet) {
@@ -1617,9 +1625,6 @@ function baroStock(inventory) {
     ${other.length ? `<details class="more-list"><summary>${other.length} ${known.length ? 'other ' : ''}${other.length === 1 ? 'item' : 'items'}, mostly cosmetics</summary><ul class="baro-inv">${other.map(li).join('')}</ul></details>` : ''}`;
 }
 
-// open-world cycles with two states: what comes next (Duviri's moods just say "changes in")
-const NEXT_STATE = { day: 'night', night: 'day', warm: 'cold', cold: 'warm', fass: 'vome', vome: 'fass', corpus: 'grineer', grineer: 'corpus' };
-
 // the feed's raw names, made readable: "FC_DAZANNAH" → "Dazannah"; a node known only as "TauNode151" says so
 const factionName = f => (/^FC_/.test(f || '') ? f.slice(3).toLowerCase().replace(/(^|_)\w/g, c => c.replace('_', ' ').toUpperCase()) : f || '');
 const nodeName = n => (rawNode(n) ? '<span class="unnamed">Unnamed new node</span>' : esc(n));
@@ -1675,7 +1680,7 @@ function renderLive(animate = !liveShown) {
   // Each opens its own page (#/live/cetus); everything else that's live is in the "More live" menu.
   const cell = (sec, name, state, time, tip = '') => `<a class="world" href="#/live/${sec}"${tip ? ` title="${esc(tip)}"` : ''}><span class="k"><span class="n">${name}</span>${state ? ` <b>${esc(state)}</b>` : ''}</span><span class="v">${time}</span></a>`;
   const worlds = cyc.map(([n, c, key]) => over(c) ? cell(key, n, '', 'no new data')
-    : cell(key, n.replace('Orb ', '<span class="lbl-w">Orb </span>').replace(' Drift', '<span class="lbl-w"> Drift</span>'), c.state, flapCd(c.expiry), NEXT_STATE[c.state] ? `Then ${NEXT_STATE[c.state]}` : ''));
+    : cell(key, n.replace('Orb ', '<span class="lbl-w">Orb </span>').replace(' Drift', '<span class="lbl-w"> Drift</span>'), c.state, flapCd(c.expiry), nextState(key) ? `Then ${stateName(nextState(key))}` : ''));
   const here = '<span class="dot"></span>';
   $('#worlds').innerHTML = (stale ? `<span class="world tick-stale"><span class="k">Game data</span><span class="v">${ago(wsAge())}</span></span>` : '') + worlds.join('')
     + (baroHere ? cell('baro', `${here}Baro Ki’Teer`, 'Here', flapCd(baro.expiry)).replace('class="world"', 'class="world baro"') : '');
@@ -1722,7 +1727,7 @@ function renderLive(animate = !liveShown) {
 
   // each card the strip or its menu can open carries data-sec, and can take focus when it's opened
   const sec = k => `data-sec="${k}" tabindex="-1"`;
-  if (cyc.length) cards.push(`<div class="card" ${sec('worlds')}><h2>Open worlds</h2><div class="cycles">${cyc.map(([n, c, key]) => `<a class="cycle${over(c) ? ' old' : ''}" href="#/live/${key}"><div class="where">${n}</div><div class="state st-${esc(c.state)}">${esc(c.state)}</div><div class="left">${cd(c.expiry, NEXT_STATE[c.state] ? `${NEXT_STATE[c.state]} in ` : 'changes in ')}</div></a>`).join('')}</div></div>`);
+  if (cyc.length) cards.push(`<div class="card" ${sec('worlds')}><h2>Open worlds</h2><div class="cycles">${cyc.map(([n, c, key]) => `<a class="cycle${over(c) ? ' old' : ''}" href="#/live/${key}"><div class="where">${n}</div><div class="state st-${esc(c.state)}">${esc(c.state)}</div><div class="left">${cd(c.expiry, nextState(key) ? `${capital(nextState(key))} in ` : 'Changes in ')}</div></a>`).join('')}</div></div>`);
 
   // the Circuit's weekly choices: Warframes in the normal Circuit, Incarnon Genesis weapons in the Steel Path one
   const pillFor = c => { const it = findByName(c); return it ? `<a class="pill" href="#/i/${esc(it.id)}">${esc(c)}</a>` : `<span class="pill">${esc(c)}</span>`; };
@@ -1745,7 +1750,7 @@ function renderLive(animate = !liveShown) {
     ${ws.sortie.variants.map(v => `<li><b>${esc(v.missionType)}</b> <span class="node">${esc(v.node)}</span><div class="sub">${esc(v.modifier)}</div></li>`).join('')}</ul></div>`);
 
   if (ws.archonHunt?.missions?.length) cards.push(`<div class="card" ${sec('archon')}><h2>Archon Hunt <small>${ws.archonHunt.boss ? `${esc(ws.archonHunt.boss)} · ` : ''}${cd(ws.archonHunt.expiry, 'ends in ')}</small></h2>
-    ${archon ? `<p style="margin:0 0 8px">Rewards ${/^[AEIOU]/.test(archon.shard) ? 'an' : 'a'} <b>${esc(archon.shard)} Archon Shard</b>.</p>` : ''}<ul class="list">
+    ${archon ? `<p style="margin:0 0 8px">Rewards ${/^[AEIOU]/.test(archon.shard) ? 'an' : 'a'} <b>${esc(archon.shard)} Archon Shard</b></p>` : ''}<ul class="list">
     ${ws.archonHunt.missions.map(m => `<li><b>${esc(m.type)}</b> <span class="node">${esc(m.node)}</span></li>`).join('')}</ul></div>`);
 
   if (arbi) cards.push(`<div class="card" ${sec('arbitration')}><h2>Arbitration <small>${cd(arbi.expiry, 'ends in ')}</small></h2>
@@ -1756,8 +1761,8 @@ function renderLive(animate = !liveShown) {
     const rot = ws.steelPath.rotation || [], k = rot.findIndex(r => r.name === ws.steelPath.currentReward.name);
     const next = k < 0 ? [] : [1, 2].map(d => rot[(k + d) % rot.length]).filter(Boolean);
     cards.push(`<div class="card" ${sec('steel')}><h2>Steel Path honors <small>${cd(ws.steelPath.expiry, 'changes in ')}</small></h2>
-    <p style="margin:0">Teshin has <b>${nameLink(ws.steelPath.currentReward.name)}</b> for ${ws.steelPath.currentReward.cost} Steel Essence.</p>
-    ${next.length ? `<p class="note">Next week: ${nameLink(next[0].name)} for ${next[0].cost}${next[1] ? `, then ${nameLink(next[1].name)} for ${next[1].cost}` : ''}.</p>` : ''}</div>`);
+    <p style="margin:0">Teshin has <b>${nameLink(ws.steelPath.currentReward.name)}</b> for ${ws.steelPath.currentReward.cost} Steel Essence</p>
+    ${next.length ? `<p class="note">Next week: ${nameLink(next[0].name)} for ${next[0].cost}${next[1] ? `, then ${nameLink(next[1].name)} for ${next[1].cost}` : ''}</p>` : ''}</div>`);
   }
 
   const inv = uniqueInvasions(ws.invasions);
