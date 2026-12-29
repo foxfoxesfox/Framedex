@@ -8,7 +8,7 @@ Framedex is the Planarcadia clan's quick-lookup catalogue for Warframe. The arca
 - for relics, the average platinum per opening at Intact and Radiant;
 - for missions and enemies, everything they drop.
 
-A Farm now page matches open Void Fissures to the unvaulted relics worth opening, and a side panel shows what's live in the game.
+A Farm now page matches open Void Fissures to the unvaulted relics worth opening, and Live now shows what's happening in the game. The menu (Items, Live now, Farm now, Wishlist, Clan) is at the top on a computer and along the bottom on a phone.
 
 ## Run it locally
 
@@ -21,7 +21,7 @@ Set `WF_CACHE=some/folder` before `npm run build` to keep the raw downloads and 
 
 ## Clan page
 
-Edit `public/clan.json` to fill in the clan page: `tagline`, `about` (a short description) and `discord` (an invite link). Empty fields show as marked placeholders. Wishlists are saved on each device and shared with a link.
+Edit `public/clan.json` to fill in the clan page: `tagline`, `about` (a short description) and `discord` (an invite link). Empty fields show as marked placeholders. Wishlists have their own page (`#/wishlist`); they are saved on each device and shared with a link.
 
 ## Deploy (Cloudflare Pages)
 

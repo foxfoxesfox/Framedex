@@ -12,7 +12,12 @@ const hueOf = it => (it.cat === 'relic' && TIER_HUE[it.tier]) || HUE[it.cat] || 
 // wishlist: kept on this device, shared with clanmates by link
 const WISH_KEY = 'framedex.wishlist';
 const wish = new Set((() => { try { return JSON.parse(localStorage.getItem(WISH_KEY) || '[]'); } catch { return []; } })());
-const saveWish = () => { try { localStorage.setItem(WISH_KEY, JSON.stringify([...wish])); } catch { /* storage full or blocked */ } };
+const saveWish = () => { try { localStorage.setItem(WISH_KEY, JSON.stringify([...wish])); } catch { /* storage full or blocked */ } showWishCount(); };
+// how many items are saved, beside "Wishlist" in the menu
+function showWishCount() {
+  const el = $('#wish-n');
+  if (el) { el.hidden = !wish.size; el.textContent = wish.size; }
+}
 const WS_DIRECT = 'https://api.warframestat.us/pc/?language=en';
 const PAGE = 80;
 
@@ -47,18 +52,11 @@ const ICONS = {
   discord: '<path d="M8.5 7.5c2.3-.7 4.7-.7 7 0M7 16.5c3.3 1.3 6.7 1.3 10 0M8 7.6 6.5 5.5C5 6 3.8 6.8 3 7.9 2 11 2 14 3 17c1.2 1 2.6 1.6 4 2l1-2M16 7.6l1.5-2.1c1.5.5 2.7 1.3 3.5 2.4 1 3.1 1 6.1 0 9.1-1.2 1-2.6 1.6-4 2l-1-2"/><circle cx="9.3" cy="12.6" r="1.2"/><circle cx="14.7" cy="12.6" r="1.2"/>',
 };
 // a high-score board: rows of { tag, tier, name (html), sub, score, cls }
-// cls: 'ranked' (value-ordered, #1 earns gold) and/or 'notag' (single-tier board, the card already names the tier)
-const SHORT_TAG = { REQUIEM: 'Req', OMNIA: 'Omn', UNCOMMON: 'Unc', COMMON: 'Com' };
-// tags read the way the game writes them (Lith, Rare); long ones use their short form so they never clip,
-// with the full name in the tooltip
-const tagHTML = t => {
-  const s = String(t || ''), name = s.charAt(0).toUpperCase() + s.slice(1).toLowerCase(), short = SHORT_TAG[s.toUpperCase()];
-  return short ? `<abbr title="${esc(name)}">${short}</abbr>` : esc(name);
-};
+// cls: 'ranked' (value-ordered: rows are numbered and #1 earns gold) and/or 'notag' (single-tier board, the card already names the tier)
 const hiscore = (rows, cls = '') => `<ol class="hiscore ${cls}">${rows.map((r, i) => `<li>
-  <span class="hs-tag t-${esc(r.tier || '')}" ${r.hue ? `style="--tier:${r.hue}"` : ''}>${tagHTML(r.tag)}</span>
+  <span class="hs-tag t-${esc(r.tier || '')}" ${r.hue ? `style="--tier:${r.hue}"` : ''}>${esc(r.tag || '')}</span>
   <span class="hs-name">${r.name}${r.sub ? `<small>${r.sub}</small>` : ''}</span>
-  <span class="hs-score ${r.cls || ''}" style="--i:${i}">${/</.test(r.score) ? r.score : unitize(r.score)}</span></li>`).join('')}</ol>`;
+  <span class="hs-score ${r.cls || ''}" style="--i:${i}">${/</.test(r.score) ? r.score : price(r.score)}</span></li>`).join('')}</ol>`;
 const icon = (n, cls = '') => `<svg class="i${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 // names with numbers sort the way players read them: V8 before V10
 const coll = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
@@ -94,7 +92,7 @@ const fmtDate = d =>new Date(d).toLocaleDateString(undefined, { day: 'numeric', 
 const state = {
   items: [], byId: new Map(), byName: new Map(), wfm: {}, locs: [], locSet: new Set(),
   q: '', cat: 'all', prime: false, unvaulted: false, tradable: false, sort: 'name',
-  results: [], shown: 0, active: -1, current: null, view: 0,
+  results: [], shown: 0, active: -1, current: null, view: 0, listY: 0,
 };
 
 // ---------- data ----------
@@ -115,7 +113,7 @@ async function loadItems() {
     // Primed mods come marked prime in the data, but they aren't Prime items: no badge, no "Prime only" match
     if (it.prime && /^Primed /.test(it.n) && (it.cat === 'mod' || it.cat === 'arcane')) it.prime = false;
     it._subs = [...(it.parts || []), ...(it.rewards || [])].map(p => [norm(p.n), p.n]);
-    it._extra = norm([it.t, it.mod?.compat].filter(Boolean).join(' '));
+    it._extra = norm([it.t, it.mod?.compat, it.incarnon ? 'incarnon genesis' : ''].filter(Boolean).join(' '));
   }
   $('#built').textContent = `updated ${fmtDate(data.built)}`;
 }
@@ -272,6 +270,7 @@ function applyFilters() {
   out.sort((a, b) => (tokens.length ? b[0] - a[0] || !!a[1].vaulted - !!b[1].vaulted : 0) || by(a, b));
   state.results = out.map(x => x[1]);
   state.shown = 0;
+  state.listY = 0; // a changed list starts at its top
   state.active = tokens.length && state.results.length ? 0 : -1;
   $('#rows').innerHTML = '';
   $('#count').textContent = `${fmt(state.results.length)} ${state.results.length === 1 ? 'result' : 'results'}`;
@@ -279,6 +278,7 @@ function applyFilters() {
   $('#list-title').textContent = state.q ? (fuzzy ? 'Close matches' : 'Results') : state.cat === 'all' ? 'All items' : CAT_LABEL[state.cat];
   $('#list-q').hidden = !state.q;
   $('#list-q').innerHTML = state.q ? `${fuzzy ? 'No exact match for' : 'For'} <b>“${esc(state.q)}”</b>${state.cat !== 'all' ? ` in ${esc(CAT_LABEL[state.cat])}` : ''} · <button type="button">Clear</button>` : '';
+  updateLiveHint();
   if (!state.results.length) {
     $('#rows').innerHTML = `<li class="empty"><b>Nothing matches${state.q ? ` “${esc(state.q)}”` : ''}</b>
       ${narrowed ? 'Filters are hiding some items.' : 'Check the spelling, or try a part (“chassis”), relic (“lith g1”) or mission (“fossa”).'}
@@ -287,11 +287,48 @@ function applyFilters() {
   renderMore();
 }
 
+// a search for something that lives in the game's world state ("incarnon", "baro", "sortie") leads with a row that
+// opens its card in the live panel; it shows only when that card exists right now
+const LIVE_HINTS = [
+  [/\b(incarnons?|circuit|genesis)\b/, 'circuit', 'This week in the Circuit', () => ((ws?.duviriCycle?.choices || []).find(c => c.category === 'hard')?.choices || []).join(', ')],
+  [/\bbaro\b|\bki ?teer\b|\bvoid trader\b/, 'baro', 'Baro Ki’Teer', () => { const b = ws?.voidTrader; return !b ? '' : new Date(b.activation) <= Date.now() ? `At ${b.location}, leaves in ${left(b.expiry)}` : `Arrives in ${left(b.activation)}`; }],
+  [/\bsorties?\b/, 'sortie', 'Today’s Sortie', () => ws?.sortie?.boss || ''],
+  [/\barchons?\b|\bshards?\b/, 'archon', 'This week’s Archon Hunt', () => { const a = archonOf(ws?.archonHunt?.boss); return a ? `${a.boss}, ${a.shard} shard` : ''; }],
+  [/\bnightwave\b/, 'nightwave', 'Nightwave acts', () => ''],
+  [/\balerts?\b/, 'alerts', 'Alerts', () => ''],
+  [/\b(varzia|resurgence)\b/, 'varzia', 'Prime Resurgence', () => ''],
+  [/\bteshin\b|\bsteel essence\b|\bhonou?rs\b/, 'steel', 'Steel Path honors', () => ws?.steelPath?.currentReward?.name || ''],
+  [/\bdarvo\b/, 'darvo', 'Darvo’s deal', () => (ws?.dailyDeals || [])[0]?.item || ''],
+  [/\barbitrations?\b/, 'arbitration', 'Arbitration', () => ''],
+];
+function updateLiveHint() {
+  let el = $('#live-hint');
+  if (!el) { el = document.createElement('div'); el.id = 'live-hint'; $('#rows').before(el); }
+  const q = norm(state.q || '');
+  const hit = q && LIVE_HINTS.find(([re, sec]) => re.test(q) && $(`#live [data-sec="${sec}"]`));
+  if (!hit) { el.innerHTML = ''; return; }
+  const [, sec, title, sub] = hit;
+  const detail = sub();
+  el.innerHTML = `<a class="live-hint" href="#/live?s=${sec}">${icon('bolt')}<span><b>${esc(title)}</b>${detail ? `<small>${esc(detail)}</small>` : ''}</span>${icon('next')}</a>`;
+}
+
 function clearFilters() {
   Object.assign(state, { cat: 'all', prime: false, unvaulted: false, tradable: false });
   for (const id of ['#f-prime', '#f-unvaulted', '#f-tradable']) $(id).checked = false;
-  document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.cat === 'all'));
+  markCat();
   applyFilters();
+  syncSearchURL(); syncListLinks();
+}
+// the category shows as chips on wide screens and as a menu on phones; both follow state.cat
+function markCat() {
+  document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.cat === state.cat));
+  $('#f-cat').value = state.cat;
+}
+function setCat(k) {
+  state.cat = k;
+  markCat();
+  applyFilters();
+  syncSearchURL(); syncListLinks();
 }
 
 function rowMeta(it) {
@@ -563,7 +600,7 @@ function renderDetail(it) {
   const answer = modMax || priced ? `<div class="answer">${modMax}${priced ? '<div id="price" aria-live="polite"><p class="answer-note">Loading prices…</p></div>' : ''}</div>` : '';
 
   const s = [];
-  s.push(`<a class="sticky-title" data-list href="${esc(listHref())}" aria-label="Back to the list">${icon('back')}<span>${esc(it.n)}</span></a><div class="card marquee" style="--hue:${hueOf(it)}">${closeLink()}
+  s.push(`<a class="sticky-title" data-list href="${esc(listHref())}" aria-label="Back to the list">${icon('back')}<span>${esc(it.n)}</span></a>${crumbs(it.n, it.cat)}<div class="card marquee" style="--hue:${hueOf(it)}">
     <div class="hero">${img(it.img, 'thumb lg')}<div><h2>${esc(it.n)}</h2>
     <div class="sub">${subLine}</div>
     ${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}</div></div>
@@ -615,14 +652,13 @@ function renderDetail(it) {
   if (!it.rewards?.length) s.push(infoCard);
 
   if (it.rewards?.length) {
-    const RAR = { Common: ['Com', 'var(--common)'], Uncommon: ['Unc', 'var(--uncommon)'], Rare: ['Rare', 'var(--rare)'] };
-    const rarityOf = rewardRarity;
+    const RAR = { Common: 'var(--common)', Uncommon: 'var(--uncommon)', Rare: 'var(--rare)' };
     s.push(`<div class="card"><h2>Rewards <small>odds Intact${ARROW}Radiant · ≈ daily average price</small></h2>
       ${hiscore(it.rewards.map(r => ({
-        tag: RAR[rarityOf(r)][0], hue: RAR[rarityOf(r)][1],
+        tag: rewardRarity(r), hue: RAR[rewardRarity(r)],
         name: partLink(r.id, r.n), sub: `${r.ch}%${r.chR != null ? `${ARROW}${r.chR}%` : ''}`,
         score: r.m ? `<span data-p48="${esc(r.m)}">…</span>` : '<span class="none">no price</span>',
-      })), 'norank')}</div>`);
+      })))}</div>`);
     s.push(`<div class="card"><h2>How to get it</h2>${route.length ? `<div class="route">${route.map(l => `<p>${l}</p>`).join('')}</div>` : ''}
       ${it.drops?.length ? `<div class="label">Where this relic drops</div><ul class="drops flat">${dropsHTML(it.drops, 6)}</ul>` : ''}</div>`);
     s.push(infoCard);
@@ -676,12 +712,12 @@ function renderDetail(it) {
 
   showDetail(s.join(''), `${it.n} · Framedex`);
   watchStickyTitle();
-  fillPrices(it, state.view);
+  return fillPrices(it, state.view);
 }
 
 // prices arrive after the page renders; `view` guards against filling a page the user already left
 // a part's price chip; the "Better as ducats" badge goes first so the platinum figures line up on the right
-const ppHTML = (price, ratio) => `${ratio >= 10 ? '<span class="badge" title="10+ ducats per platinum">Better as ducats</span>' : ''}<span class="pv">${esc(price)}</span>`;
+const ppHTML = (p, ratio) => `${ratio >= 10 ? '<span class="badge" title="10+ ducats per platinum">Better as ducats</span>' : ''}<span class="pv">${price(p)}</span>`;
 const cap1 = s => s[0].toUpperCase() + s.slice(1);
 async function fillPrices(it, view) {
   const needs48 = it.prime || it.cat === 'relic';
@@ -694,7 +730,7 @@ async function fillPrices(it, view) {
     const p = p48.get(el.dataset.p48);
     if (!p) { el.innerHTML = el.closest('.hs-score') ? '<span class="none">no price</span>' : ''; return; }
     if (el.classList.contains('pp')) el.innerHTML = ppHTML(`≈${plat(p.p)}`, el.dataset.ducats / p.p);
-    else if (el.closest('.hs-score')) el.innerHTML = unitize('≈' + plat(p.p));
+    else if (el.closest('.hs-score')) el.innerHTML = price('≈' + plat(p.p));
     else el.textContent = plat(p.p);
   });
   // spelled out once under the parts, because the badge's tooltip never shows on a phone
@@ -731,22 +767,22 @@ async function fillPrices(it, view) {
       const buy = orders.buy.filter(o => online(o) && f(o)).map(o => o.p);
       if (!sell.length && !buy.length) continue;
       if (!label && sell.length) setSell = Math.min(...sell);
-      cell(`${label}${isSet ? 'set · ' : ''}cheapest seller online`, sell.length ? unitize(plat(Math.min(...sell))) : '<span class="none">None online</span>');
-      cell(`${label}best buy offer`, buy.length ? unitize(plat(Math.max(...buy))) : '<span class="none">No offers</span>');
+      cell(`${label}${isSet ? 'set · ' : ''}cheapest seller online`, sell.length ? price(plat(Math.min(...sell))) : '<span class="none">None online</span>');
+      cell(`${label}best buy offer`, buy.length ? price(plat(Math.max(...buy))) : '<span class="none">No offers</span>');
       if (sell.length && buy.length && Math.max(...buy) > Math.min(...sell)) crossed = true;
     }
     if (crossed) notes.push('Best buy is above cheapest sell, so one listing is probably stale. Check warframe.market before you trade.');
-  } else if (median) cell(isSet ? 'set' : it.cat === 'relic' ? 'relic' : 'daily average', unitize('≈' + plat(median.p)));
+  } else if (median) cell(isSet ? 'set' : it.cat === 'relic' ? 'relic' : 'daily average', price('≈' + plat(median.p)));
 
   // relic: average platinum per opening, Intact and Radiant, solo and in a squad of 4 (best of the four rewards)
   if (it.rewards?.some(r => r.m && p48.has(r.m))) {
-    const price = r => p48.get(r.m)?.p ?? 0;
-    const [i1, r1, i4, r4] = [[0, 1], [3, 1], [0, 4], [3, 4]].map(([k, n]) => relicValue(it.rewards, price, k, n));
+    const worth = r => p48.get(r.m)?.p ?? 0;
+    const [i1, r1, i4, r4] = [[0, 1], [3, 1], [0, 4], [3, 4]].map(([k, n]) => relicValue(it.rewards, worth, k, n));
     twoCol = true;
-    cell('Intact · solo', unitize('≈' + plat(i1)));
-    cell('Radiant · solo', unitize('≈' + plat(r1)));
-    cell('Intact · squad of 4', unitize('≈' + plat(i4)));
-    cell('Radiant · squad of 4', unitize('≈' + plat(r4)));
+    cell('Intact · solo', price('≈' + plat(i1)));
+    cell('Radiant · solo', price('≈' + plat(r1)));
+    cell('Intact · squad of 4', price('≈' + plat(i4)));
+    cell('Radiant · squad of 4', price('≈' + plat(r4)));
     const o = openFor(openFissures(), it.tier), k = o.own.length + o.omnia.length;
     const where = [o.own.length && `${o.own.length} ${esc(it.tier)}`, o.omnia.length && `${o.omnia.length} Omnia`].filter(Boolean).join(' and ');
     notes.push(`Average value of one opening. In a squad, everyone can take the best reward shown. Radiant costs 100 Void Traces${r1 - i1 >= 0.5 ? ` and adds about ${plat(r1 - i1)} solo` : ', for little gain solo'}.${k && !it.vaulted ? ` Open now in ${where} ${k === 1 ? 'fissure' : 'fissures'}: <a href="#/farm">see what to run</a>.` : ''}`);
@@ -774,7 +810,7 @@ async function fillPrices(it, view) {
     if (setSell != null && live.size === n) {
       const sum = tradeParts.reduce((t, p) => t + live.get(p.m) * (p.qty || 1), 0);
       const diff = Math.round(setSell - sum), buy = crossed ? 'Probably buy' : 'Buy';
-      cell(`parts · cheapest sellers · ${trades(n)}`, unitize(plat(sum)));
+      cell(`parts · cheapest sellers · ${trades(n)}`, price(plat(sum)));
       notes.unshift(Math.abs(diff) < 3 ? '<b>About the same</b> either way.'
         : diff < 0 ? `<b>${buy} the set</b>, about ${plat(-diff)} less than the parts.`
         : `<b>${buy} the parts</b>, about ${plat(diff)} less than the set.`);
@@ -782,8 +818,8 @@ async function fillPrices(it, view) {
       const sum = tradeParts.reduce((t, p) => t + p48.get(p.m).p * (p.qty || 1), 0);
       const diff = Math.round(median.p - sum);
       // live set orders are up, but a comparison needs every part: fall back to daily averages for both
-      if (orders && !orders.missing) cell('set · daily average', unitize('≈' + plat(median.p)));
-      cell(`parts · ${trades(n)}`, unitize('≈' + plat(sum)));
+      if (orders && !orders.missing) cell('set · daily average', price('≈' + plat(median.p)));
+      cell(`parts · ${trades(n)}`, price('≈' + plat(sum)));
       const why = orders && !orders.missing && liveOrders ? (setSell == null ? ' No one is selling the set online.' : ' A part has no seller online.') : '';
       notes.unshift((Math.abs(diff) < 3 ? '<b>Usually about the same</b> either way.'
         : diff < 0 ? `<b>The set is usually cheaper</b>, by about ${plat(-diff)}.`
@@ -840,13 +876,19 @@ function showDetail(html, title) {
   });
 }
 // Close (and Esc) return to the list the page was opened from; a location page opened from an item goes back to it
-const listHref = () => (state.q ? `#/?q=${encodeURIComponent(state.q)}` : '#/');
+const listHref = () => {
+  const p = [state.q && `q=${encodeURIComponent(state.q)}`, state.cat !== 'all' && `c=${state.cat}`].filter(Boolean);
+  return p.length ? `#/?${p.join('&')}` : '#/';
+};
+const listName = () => (state.q ? 'Results' : state.cat === 'all' ? 'All items' : CAT_LABEL[state.cat]);
 const closeLink = from => (from
   ? `<a class="detail-close" href="#/i/${esc(from.id)}">${icon('back')} ${esc(from.n)}</a>`
-  : `<a class="detail-close" data-list href="${esc(listHref())}"><span class="d">${icon('close')} Close</span><span class="m">${icon('back')} <span class="list-name">${state.q ? 'Results' : 'All items'}</span></span></a>`);
+  : `<a class="detail-close" data-list href="${esc(listHref())}"><span class="d">${icon('close')} Close</span><span class="m">${icon('back')} <span class="list-name">${esc(listName())}</span></span></a>`);
+// the bar above an item or location. Wide screens: "Warframes / Rhino Prime" and Close, always in view; phones: the way back
+const crumbs = (name, cat, from) => `<div class="crumbs"><nav class="trail" aria-label="You are here">${cat ? `<a href="#/?c=${esc(cat)}">${esc(CAT_LABEL[cat] || '')}</a>` : '<span>Drop locations</span>'}<span aria-hidden="true">/</span><b>${esc(name)}</b></nav>${closeLink(from)}</div>`;
 // typing a new search while a page is open (desktop): Close and the phone title bar lead to the new results
 function syncListLinks() {
-  document.querySelectorAll('[data-list]').forEach(a => { a.href = listHref(); a.querySelector('.list-name')?.replaceChildren(state.q ? 'Results' : 'All items'); });
+  document.querySelectorAll('[data-list]').forEach(a => { a.href = listHref(); a.querySelector('.list-name')?.replaceChildren(listName()); });
 }
 // bring a marked row into view: the side panel scrolls on desktop, the page on a phone
 function scrollToHit(hit) {
@@ -866,11 +908,11 @@ function fissureAt(base) {
   return (ws?.fissures || []).find(f => !f.expired && new Date(f.expiry) > Date.now() && f.node === node) || null;
 }
 async function renderLocation(slug, view, from) {
-  showDetail(`<div class="card">${closeLink(from)}<p class="muted">Loading drops…</p></div>`, 'Framedex');
+  showDetail(`${crumbs('Loading…', null, from)}<div class="card"><p class="muted" style="margin:0">Loading drops…</p></div>`, 'Framedex');
   let L;
   try { L = (await loadLocations())[slug]; } catch { L = null; }
   if (view !== state.view) return;
-  if (!L) { showDetail(`<div class="card">${closeLink(from)}<h2>Location not found</h2><p class="muted" style="margin:0">Not in the drop data. Try searching for it.</p></div>`, 'Framedex'); return; }
+  if (!L) { showDetail(`${crumbs('Not found', null, from)}<div class="card"><h2>Location not found</h2><p class="muted" style="margin:0">Not in the drop data. Try searching for it.</p></div>`, 'Framedex'); return; }
   const mission = /\//.test(L.n);
   const fis = fissureAt(L.n);
   const groups = new Map(), seen = new Set();
@@ -886,7 +928,7 @@ async function renderLocation(slug, view, from) {
   const endless = /\((?!Mobile Defense)[^)]*(Survival|Defense|Excavation|Interception|Disruption|Defection|Salvage|Flood|Cascade|Armageddon|Alchemy)/.test(L.n);
   const ids = new Set(L.e.map(e => e[0]));
   // locations use violet: cyan is reserved for "live"
-  const html = [`<div class="card marquee" style="--hue:var(--violet)">${closeLink(from)}
+  const html = [`${crumbs(L.n, null, from)}<div class="card marquee" style="--hue:var(--violet)">
     <div class="hero">${`<span class="thumb lg glyph">${icon('pin')}</span>`}<div><h2>${esc(L.n)}</h2>
     <div class="sub">${mission ? 'Mission' : 'Enemy or activity'} · ${fmt(seen.size)} ${seen.size === 1 ? 'drop' : 'drops'} from ${fmt(ids.size)} ${ids.size === 1 ? 'item' : 'items'}${groups.size > 1 && endless ? ' · rotations A, A, B, C' : ''}</div>
     ${fis ? `<div class="tags"><a class="badge live" href="#/farm">${icon('bolt')}${esc(fis.tier)} fissure here now${fis.isHard ? ' · Steel Path' : ''}</a></div>` : ''}</div></div></div>`];
@@ -937,7 +979,7 @@ const saveFarmPrefs = () => { try { localStorage.setItem(FARM_KEY, JSON.stringif
 
 // ---------- farm now ----------
 async function renderFarm(view, quiet = false) {
-  if (!quiet) showDetail(`<div class="card">${closeLink()}<h2 class="page-title">Farm now</h2><p class="muted">Loading live missions and prices…</p></div>`, 'Farm now · Framedex');
+  if (!quiet) showDetail(`<div class="card"><h2 class="page-title">Farm now</h2><p class="muted">Loading live missions and prices…</p></div>`, 'Farm now · Framedex');
   const p48 = await load48();
   if (!ws) await liveReady;
   if (view !== state.view) return;
@@ -981,7 +1023,7 @@ async function renderFarm(view, quiet = false) {
       <p>Squad of 4: four players open the same relic and each can take any reward shown, so the score is the average value of the best of the four.</p>
       <p>Refining raises the odds of the uncommon and rare rewards, for Void Traces: Exceptional 25, Flawless 50, Radiant 100.</p>
       <p>${byDucats ? 'Ducats: what each part trades for at a relay’s ducat kiosk, to spend at Baro Ki’Teer.' : `Prices: warframe.market daily averages${priceDay ? ` of ${fmtDay(priceDay)}` : ''}. Untradable rewards like Forma count as 0.`}</p></details>`;
-  const html = [`<div class="card marquee" style="--hue:var(--violet)">${closeLink()}<h2 class="page-title">Farm now</h2>
+  const html = [`<div class="card marquee" style="--hue:var(--violet)"><h2 class="page-title">Farm now</h2>
     <p class="sub" style="margin:8px 0 0;max-width:62ch">${havePrices || byDucats ? `Average ${unit} per ${what}.` : ''}${!havePrices ? ' Prices didn’t load, so scores are in ducats.' : ''}</p>${settings}${how}${jump}</div>`];
 
   // the answer first: the three best relics you can open right now, and where (its own tier's fissure before an Omnia one)
@@ -1017,7 +1059,7 @@ async function renderFarm(view, quiet = false) {
         const names = vaultedWish.slice(0, 3).map(it => `<a href="#/i/${esc(it.id)}">${esc(it.n)}</a>`), extra = vaultedWish.length - 3;
         return extra > 0 ? `${names.join(', ')} and ${extra} more` : andList(names);
       })()} ${vaultedWish.length === 1 ? 'is' : 'are'} vaulted: trade for ${vaultedWish.length === 1 ? 'it' : 'them'}.` : ''}</p>`
-      : '<p class="muted" style="margin:0">Your wishlist is empty.</p>'}</div>`;
+      : '<p class="muted" style="margin:0">Your wishlist is empty.</p>'}<p class="note"><a href="#/wishlist">Open your wishlist</a></p></div>`;
   if (wishRows.length) html.push(wishCard);
 
   // each tier: top three relics and the next three fissures, the rest behind "show more"
@@ -1114,6 +1156,20 @@ const loadClan = () => (clanPromise ||= fetch('clan.json').then(r => (r.ok ? r.j
 async function renderClan(view) {
   const clan = await loadClan();
   if (view !== state.view) return;
+  const html = [`<div class="card marquee" style="--hue:var(--violet)">
+    <div class="hero"><img class="thumb lg clan-mark" src="mark.svg" alt=""><div><h2>${esc(clan.name || 'Planarcadia')}</h2>
+    <div class="sub">${esc(clan.tagline || 'Warframe clan · Framedex is our lookup tool')}</div></div></div></div>`];
+  // the owner fills these in public/clan.json; until then the gaps are marked, not hidden
+  html.push(`<div class="card"><h2>About the clan</h2>
+    ${clan.about ? `<p class="desc" style="margin-top:0">${esc(clan.about)}</p>` : '<p class="desc nodename" style="margin-top:0">Clan description: waiting on the clan owner.</p>'}
+    ${clan.discord
+      ? `<div class="actions"><a class="btn primary" href="${esc(clan.discord)}" target="_blank" rel="noopener">${icon('discord')} Join our Discord</a></div>`
+      : '<p class="note">Ask in clan chat for the Discord invite.</p>'}</div>`);
+  showDetail(html.join(''), `${clan.name || 'Planarcadia'} clan · Framedex`);
+}
+
+// the wishlist: yours, and a clanmate's when the link carries one (#/wishlist?w=…, or the older #/clan?w=…)
+function renderWishlist() {
   const shared = (location.hash.match(/[?&]w=([^&]+)/) || [])[1];
   const sharedIds = shared ? decodeURIComponent(shared).split(',').filter(id => state.byId.has(id)) : [];
   const listHTML = (ids, removable) => ids.length ? `<ul class="wish-list">${ids.map(id => {
@@ -1127,60 +1183,71 @@ async function renderClan(view) {
       ${removable ? `<button class="icon-btn" type="button" data-unwish="${esc(id)}" aria-label="Remove ${esc(it.n)} from wishlist">${icon('close')}</button>` : '<span></span>'}</li>`;
   }).join('')}</ul>` : '';
 
-  const html = [`<div class="card marquee" style="--hue:var(--violet)">${closeLink()}
-    <div class="hero"><img class="thumb lg clan-mark" src="mark.svg" alt=""><div><h2>${esc(clan.name || 'Planarcadia')}</h2>
-    <div class="sub">${esc(clan.tagline || 'Warframe clan · Framedex is our lookup tool')}</div></div></div></div>`];
-  // the owner fills these in public/clan.json; until then the gaps are marked, not hidden
-  html.push(`<div class="card"><h2>About the clan</h2>
-    ${clan.about ? `<p class="desc" style="margin-top:0">${esc(clan.about)}</p>` : '<p class="desc nodename" style="margin-top:0">Clan description: waiting on the clan owner.</p>'}
-    ${clan.discord
-      ? `<div class="actions"><a class="btn primary" href="${esc(clan.discord)}" target="_blank" rel="noopener">${icon('discord')} Join our Discord</a></div>`
-      : '<p class="note">Ask in clan chat for the Discord invite.</p>'}</div>`);
+  const html = ['<h2 class="page-title">Wishlist</h2>'];
   if (sharedIds.length) {
     html.push(`<div class="card"><h2>A clanmate’s wishlist <small>${sharedIds.length} ${sharedIds.length === 1 ? 'item' : 'items'}</small></h2>${listHTML(sharedIds, false)}
       <div class="actions"><button class="btn primary" type="button" id="wish-import">${icon('heart')} Add all to my wishlist</button></div></div>`);
   }
   const mine = [...wish].filter(id => state.byId.has(id));
   html.push(`<div class="card"><h2>Your wishlist <small>${mine.length} ${mine.length === 1 ? 'item' : 'items'} · saved on this device</small></h2>
-    ${mine.length ? listHTML(mine, true) : '<p class="muted" style="margin:0">Empty. Press “Add to wishlist” on any item, and Farm now shows which of its relics you can open.</p>'}
+    ${mine.length ? listHTML(mine, true) : '<p class="muted" style="margin:0">Nothing saved yet. Press “Add to wishlist” on any item, and Farm now shows which of its relics you can open.</p><div class="actions"><a class="btn primary" href="#/">Browse items</a></div>'}
     ${mine.length ? `<div class="actions"><button class="btn primary" type="button" id="wish-share">${icon('share')} <span>Copy link for the clan</span></button><a class="btn" href="#/farm">${icon('bolt')} Farm my wishlist</a></div>` : ''}</div>`);
-  showDetail(html.join(''), `${clan.name || 'Planarcadia'} clan · Framedex`);
+  showDetail(html.join(''), 'Wishlist · Framedex');
 
   $('#wish-share')?.addEventListener('click', e => {
     const b = e.currentTarget;
-    const url = `${location.origin}${location.pathname}#/clan?w=${encodeURIComponent([...wish].join(','))}`;
+    const url = `${location.origin}${location.pathname}#/wishlist?w=${encodeURIComponent([...wish].join(','))}`;
     navigator.clipboard?.writeText(url).then(() => {
       b.classList.add('done'); b.innerHTML = `${icon('check')} <span>Copied. Paste it in clan chat.</span>`; announce('Link copied. Paste it in clan chat.');
       setTimeout(() => { b.classList.remove('done'); b.innerHTML = `${icon('share')} <span>Copy link for the clan</span>`; }, 2500);
     });
   });
-  $('#wish-import')?.addEventListener('click', () => { sharedIds.forEach(id => wish.add(id)); saveWish(); renderClan(state.view); });
+  $('#wish-import')?.addEventListener('click', () => { sharedIds.forEach(id => wish.add(id)); saveWish(); renderWishlist(); });
 }
 
 // ---------- routing ----------
+// Live now, Farm now, Wishlist and Clan fill the page; items and locations open beside the list (on phones, instead of it)
+const FULL = new Set(['live', 'farm', 'wishlist', 'clan']);
+const listShown = () => !state.current || (!phone() && !FULL.has(state.current));
+// where each visited page was scrolled to, so going back returns to the same spot
+const places = new Map();
+let placeKey = null, lastHash = null;
 function route() {
+  const listWasShown = listShown(), prev = state.current, moved = lastHash != null && lastHash !== location.hash;
+  if (placeKey) places.set(placeKey, [window.scrollY, $('#side').scrollTop]);
+  if (listWasShown) state.listY = window.scrollY;
+  // a new page has no key yet; one reached with Back or Forward brings its own
+  placeKey = history.state?.k;
+  if (!placeKey) history.replaceState({ k: placeKey = `${Date.now()}-${state.view}` }, '');
+  const place = places.get(placeKey);
+  lastHash = location.hash;
   state.view++;
   const h = location.hash;
   let m;
   const item = (m = h.match(/^#\/i\/([^?]+)/)) && state.byId.get(decodeURIComponent(m[1]));
   const part = item && (h.match(/[?&]part=([^&]+)/) || [])[1];
   const loc = (m = h.match(/^#\/loc\/(.+)$/)) && decodeURIComponent(m[1]);
+  const live = /^#\/live(\?|$)/.test(h);
   const farm = h === '#/farm';
-  const clan = /^#\/clan(\?|$)/.test(h);
-  const page = item || loc || farm || clan;
+  const wishes = /^#\/wishlist(\?|$)/.test(h) || /^#\/clan\?(.*&)?w=/.test(h); // older shared wishlists are #/clan?w=…
+  const clan = !wishes && /^#\/clan(\?|$)/.test(h);
+  const page = item || loc || farm || wishes || clan;
   // the item page this one was opened from, so a location page can lead back to it
   const prevItem = state.current && state.byId.get(state.current);
-  state.current = item ? item.id : loc ? 'loc:' + loc : farm ? 'farm' : clan ? 'clan' : null;
+  state.current = item ? item.id : loc ? 'loc:' + loc : live ? 'live' : farm ? 'farm' : wishes ? 'wishlist' : clan ? 'clan' : null;
   document.body.classList.toggle('item', !!page);
-  // Farm now takes the whole width on desktop: its boards are the page, the item list isn't needed beside them
-  document.body.classList.toggle('farm', !!farm);
-  document.body.classList.toggle('live', !page && h === '#/live');
-  document.querySelectorAll('.nav a').forEach(a => a.setAttribute('aria-current', h.split('?')[0] === a.getAttribute('href') ? 'page' : 'false'));
+  document.body.classList.toggle('full', FULL.has(state.current));
+  document.body.classList.toggle('live', live);
+  document.body.classList.toggle('narrow', !!(wishes || clan));
+  // the menu always marks a section; an item or location belongs to Items
+  const section = FULL.has(state.current) ? `#/${state.current}` : '#/';
+  document.querySelectorAll('.nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') !== section ? 'false' : item || loc ? 'true' : 'page'));
   document.querySelectorAll('.row[aria-current]').forEach(r => r.removeAttribute('aria-current'));
   if (item) document.querySelector(`.row[data-id="${CSS.escape(item.id)}"]`)?.setAttribute('aria-current', 'true');
   if (loc) document.querySelector(`.row[href="#/loc/${CSS.escape(loc)}"]`)?.setAttribute('aria-current', 'true');
+  let done, prices;
   if (item) {
-    renderDetail(item);
+    prices = renderDetail(item);
     // came from a part search: jump to that part and mark it
     const hit = part && $('#detail').querySelector(`.part[data-part="${CSS.escape(decodeURIComponent(part))}"]`);
     if (hit) {
@@ -1190,34 +1257,57 @@ function route() {
       scrollToHit(hit);
     }
   }
-  else if (loc) renderLocation(loc, state.view, prevItem || null);
-  else if (farm) renderFarm(state.view);
-  else if (clan) renderClan(state.view);
+  else if (loc) done = renderLocation(loc, state.view, prevItem || null);
+  else if (farm) done = renderFarm(state.view);
+  else if (wishes) renderWishlist();
+  else if (clan) done = renderClan(state.view);
   else {
     $('#detail').hidden = true;
     $('#live').hidden = false;
     $('#side').scrollTop = 0;
-    document.title = 'Framedex by Planarcadia · Warframe item and relic lookup';
-    // the search lives in the link (#/?q=…), so back, reload and shared links keep it
-    const qm = h.match(/^#\/\?q=([^&]*)/);
-    const q = qm ? decodeURIComponent(qm[1]).replace(/\+/g, ' ') : null;
-    if (q != null && q !== state.q) { $('#q').value = q; state.q = q; if (state.items.length) applyFilters(); }
-    else if (h === '#/' || !h) syncSearchURL();
+    document.title = live ? 'Live now · Framedex' : 'Framedex by Planarcadia · Warframe item and relic lookup';
+    // the search and category live in the link (#/?q=…&c=…), so back, reload and shared links keep them
+    if (h.startsWith('#/?')) {
+      const q = decodeURIComponent((h.match(/[?&]q=([^&]*)/) || [])[1] || '').replace(/\+/g, ' ');
+      const c = (h.match(/[?&]c=(\w+)/) || [])[1], cat = CAT_LABEL[c] ? c : 'all';
+      if (q !== state.q || cat !== state.cat) {
+        $('#q').value = q; state.q = q; state.cat = cat;
+        markCat();
+        if (state.items.length) applyFilters();
+      }
+    } else if (!live) syncSearchURL();
   }
-  // phones, and Farm now on desktop, scroll the page itself: start each page at its top
-  if (page && (phone() || farm) && !part) window.scrollTo(0, 0);
+  // a strip item opens the live page at its card (#/live?s=sortie)
+  const sec = live && (h.match(/^#\/live\?s=(\w+)/) || [])[1];
+  // Back returns to the same spot, the list reopens where you left it, and a new page starts at its top
+  const view = state.view;
+  const settle = () => {
+    if (view !== state.view || sec || part) return;
+    if (listShown()) { if (!listWasShown) window.scrollTo(0, state.listY); }
+    else window.scrollTo(0, place ? place[0] : 0);
+    if (place) $('#side').scrollTop = place[1];
+  };
+  Promise.resolve(done).then(() => { settle(); if (sec && view === state.view) jumpToLive(sec); });
+  // an item's prices fill in a moment later and push the page down: put it back once more, unless that took long enough to start reading
+  const t0 = Date.now();
+  if (place) prices?.then(() => { if (Date.now() - t0 < 600) settle(); });
+  // keyboard and screen reader users carry on from the page that opened, or from the row they came from
+  if (moved && document.activeElement !== $('#q')) {
+    const to = page ? $('#detail') : live ? $('#live') : prev && document.querySelector(`.row[data-id="${CSS.escape(prev)}"]`);
+    if (to) to.focus({ preventScroll: true });
+  }
 }
 // keep the home link in step with the search box (no history entry per keystroke)
 function syncSearchURL() {
   if (state.current) return;
-  const want = state.q ? `#/?q=${encodeURIComponent(state.q)}` : '#/';
-  if (location.hash !== want && !(want === '#/' && !location.hash)) history.replaceState(null, '', want);
+  const want = listHref();
+  if (location.hash !== want && !(want === '#/' && !location.hash)) { history.replaceState(history.state, '', want); lastHash = want; }
 }
 
 // ---------- live world state ----------
 let liveResolve; const liveReady = new Promise(r => (liveResolve = r));
 function liveSkeleton() {
-  $('#live').innerHTML = `<div class="live-title"><h2>Now in Warframe</h2><span>PC · your local time</span></div>` +
+  $('#live').innerHTML = `<div class="live-title"><h2>Live now</h2><span>PC · your local time</span></div>` +
     [3, 6, 4].map(n => `<div class="card skel">${Array.from({ length: n }, () => '<i style="margin:12px 0"></i>').join('')}</div>`).join('');
 }
 let lastFetch = 0;
@@ -1230,7 +1320,7 @@ async function loadLive() {
     renderLive();
   } catch {
     if (!ws) {
-      $('#live').innerHTML = `<div class="live-title"><h2>Now in Warframe</h2></div><div class="card"><p style="margin:0">Live game data didn’t load. Search still works; retrying every 5 minutes.</p></div>`;
+      $('#live').innerHTML = `<div class="live-title"><h2>Live now</h2></div><div class="card"><p style="margin:0">Live game data didn’t load. Search still works; retrying every 5 minutes.</p></div>`;
       $('#ticker').innerHTML = '<span class="tick"><span class="dot off"></span>Live game data unavailable</span>';
     }
   }
@@ -1250,9 +1340,9 @@ const cdText = (exp, prefix) => {
   if (t !== 'ended') return prefix + t;
   return Date.now() - new Date(exp) < 180000 ? 'updating…' : 'waiting for game data';
 };
-// pixel digits stay in Silkscreen; unit letters and symbols (m, s, p, ≈) drop to small Rubik
-const unitize = s => esc(s).replace(/([A-Za-z≈…]+)/g, '<span class="u">$1</span>');
-const cd = (exp, prefix = '') => `<span class="cd" data-exp="${esc(exp)}" data-prefix="${esc(prefix)}">${unitize(cdText(exp, prefix))}</span>`;
+// a whole platinum price in a column that also has decimals ("6p" under "6.1p") is marked, so CSS can keep their digits lined up
+const price = s => `<span class="${/\.\d+p$/.test(s) ? 'dec' : /\dp$/.test(s) ? 'int' : ''}">${esc(s)}</span>`;
+const cd = (exp, prefix = '') => `<span class="cd" data-exp="${esc(exp)}" data-prefix="${esc(prefix)}">${esc(cdText(exp, prefix))}</span>`;
 const nameLink = name => { const it = findByName(name); return it ? link(it.id, name) : esc(name); };
 // upstream sometimes sends raw internal names for new nodes ("TauNode156", "Convoy_defense")
 const rawNode = s => /^[A-Za-z]*Node\d+$/.test(s || '');
@@ -1272,10 +1362,36 @@ function baroStock(inventory) {
 }
 
 // open-world cycles with two states: what comes next (Duviri's moods just say "changes in")
-const NEXT_STATE = { day: 'night', night: 'day', warm: 'cold', cold: 'warm', fass: 'vome', vome: 'fass' };
+const NEXT_STATE = { day: 'night', night: 'day', warm: 'cold', cold: 'warm', fass: 'vome', vome: 'fass', corpus: 'grineer', grineer: 'corpus' };
+
+// the feed's raw names, made readable: "FC_DAZANNAH" → "Dazannah"; a node known only as "TauNode151" says so
+const factionName = f => (/^FC_/.test(f || '') ? f.slice(3).toLowerCase().replace(/(^|_)\w/g, c => c.replace('_', ' ').toUpperCase()) : f || '');
+const nodeName = n => (rawNode(n) ? '<span class="unnamed">Unnamed new node</span>' : esc(n));
+// a mission's rewards: "Forma, Orokin Reactor and 10,000 credits", items linked to their pages
+function rewardList(reward) {
+  const parts = [
+    ...(reward?.countedItems || []).map(c => `${c.count > 1 ? `${fmt(c.count)}× ` : ''}${nameLink(c.type)}`),
+    ...(reward?.items || []).map(nameLink),
+    reward?.credits ? `${fmt(reward.credits)} credits` : '',
+  ].filter(Boolean);
+  return parts.length ? andList(parts) : '';
+}
+// Varzia's stock comes with store names: "Prime Ballistica" → "Ballistica Prime", "Nautilus Prime Sentinel Power Suit" → "Nautilus Prime"
+const varziaName = s => s.replace(/^M P V /, '').replace(/ (Sentinel Power Suit|Sidearm Weapon|Sentinel Weapon)$/, '').replace(/^Prime (.+)$/, '$1 Prime');
 // each Archon drops shards of one colour
 const ARCHONS = { 'Archon Amar': 'Crimson', 'Archon Nira': 'Amber', 'Archon Boreal': 'Azure' };
 const archonOf = boss => (ARCHONS[boss] ? { boss, shard: ARCHONS[boss] } : null);
+
+// bring a live card into view and mark it for a moment; before the game data arrives, renderLive does it later
+let liveJump = null;
+function jumpToLive(sec) {
+  const card = $(`#live [data-sec="${CSS.escape(sec)}"]`);
+  if (!card) { liveJump = sec; return; }
+  liveJump = null;
+  scrollToHit(card);
+  card.focus({ preventScroll: true });
+  card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash');
+}
 
 // the fissure board's scores tally in when it first appears (or you switch its type); the 5-minute refresh just updates it
 let liveShown = false;
@@ -1287,7 +1403,11 @@ function renderLive(animate = !liveShown) {
   const baroHere = baro && new Date(baro.activation) <= now && new Date(baro.expiry) > now;
   const cyc = [
     ['Cetus', ws.cetusCycle], ['Orb Vallis', ws.vallisCycle], ['Cambion Drift', ws.cambionCycle], ['Duviri', ws.duviriCycle],
+    ['Zariman', ws.zarimanCycle], ['Earth', ws.earthCycle],
   ].filter(c => c[1]);
+  // alerts still running, and the Arbitration when the feed has a real one (it sometimes sends an expired placeholder)
+  const alerts = (ws.alerts || []).filter(a => !a.expired && new Date(a.expiry) > now && a.mission);
+  const arbi = ws.arbitration && !ws.arbitration.expired && new Date(ws.arbitration.expiry) > now && ws.arbitration.type !== 'Unknown' ? ws.arbitration : null;
 
   // the game data can lag behind (upstream or cache); past 10 minutes say how old it is instead of showing it as current
   const stale = wsStale();
@@ -1297,25 +1417,34 @@ function renderLive(animate = !liveShown) {
   // ticker: whatever changes soonest comes first; the age of the data only shows when it's old
   const t = [];
   const tick = (at, html) => t.push([new Date(at || 8.64e15).getTime(), html]);
+  // each item opens its card in the live panel, where the details are (Baro's stock, the Sortie's missions…)
+  const tk = (sec, html) => `<a class="tick" href="#/live?s=${sec}">${html}</a>`;
   // the live dot only marks Baro while he's here; before that he's a plain countdown
-  if (baro) tick(baroHere ? baro.expiry : baro.activation, `<span class="tick">${baroHere ? `<span class="dot"></span><b>Baro Ki’Teer</b> at ${esc(baro.location)} ${cd(baro.expiry, 'leaves in ')}` : `Baro Ki’Teer ${cd(baro.activation, 'arrives in ')}`}</span>`);
+  if (baro) tick(baroHere ? baro.expiry : baro.activation, tk('baro', baroHere ? `<span class="dot"></span><b>Baro Ki’Teer</b> at ${esc(baro.location)} ${cd(baro.expiry, 'leaves in ')}` : `Baro Ki’Teer ${cd(baro.activation, 'arrives in ')}`));
   // only cycles still running: one that just ended would lead the strip with "updating…".
   // Each says what comes next ("Day · night in 27m"), so the time can't be read as time left of something else
-  for (const [n, c] of cyc) if (new Date(c.expiry) > now) tick(c.expiry, `<span class="tick">${n} <b class="st-${esc(c.state)}">${esc(c.state)}</b> ${cd(c.expiry, NEXT_STATE[c.state] ? `${NEXT_STATE[c.state]} in ` : 'changes in ')}</span>`);
-  if (ws.sortie?.boss) tick(ws.sortie.expiry, `<span class="tick">Sortie <b>${esc(ws.sortie.boss)}</b> ${cd(ws.sortie.expiry, 'ends in ')}</span>`);
+  for (const [n, c] of cyc) if (new Date(c.expiry) > now) tick(c.expiry, tk('worlds', `${n} <b class="st-${esc(c.state)}">${esc(c.state)}</b> ${cd(c.expiry, NEXT_STATE[c.state] ? `${NEXT_STATE[c.state]} in ` : 'changes in ')}`));
+  if (ws.sortie?.boss) tick(ws.sortie.expiry, tk('sortie', `Sortie <b>${esc(ws.sortie.boss)}</b> ${cd(ws.sortie.expiry, 'ends in ')}`));
+  // an alert names what it gives, the reason to run it
+  for (const a of alerts) {
+    const items = (a.mission.reward?.countedItems || []).map(c => c.type).concat(a.mission.reward?.items || []);
+    if (items.length) tick(a.expiry, tk('alerts', `Alert <b>${items.slice(0, 3).map(esc).join(', ')}${items.length > 3 ? '…' : ''}</b>`));
+  }
+  if (arbi) tick(arbi.expiry, tk('arbitration', `Arbitration <b>${esc(arbi.type)}</b> ${cd(arbi.expiry, 'ends in ')}`));
   // weekly: the Archon's shard, the Steel Path Circuit's Incarnon choices and Teshin's Steel Path honors
   const archon = archonOf(ws.archonHunt?.boss);
-  if (archon) tick(ws.archonHunt.expiry, `<span class="tick">Archon Hunt <b>${esc(archon.shard)} shard</b></span>`);
+  if (archon) tick(ws.archonHunt.expiry, tk('archon', `Archon Hunt <b>${esc(archon.shard)} shard</b>`));
   const incarnons = (ws.duviriCycle?.choices || []).find(ch => ch.category === 'hard')?.choices || [];
-  if (incarnons.length) tick(ws.archonHunt?.expiry, `<span class="tick">Incarnons <b>${incarnons.map(esc).join(', ')}</b></span>`);
-  if (ws.steelPath?.currentReward) tick(ws.steelPath.expiry, `<span class="tick">Steel Path honors <b>${esc(ws.steelPath.currentReward.name)}</b></span>`);
+  if (incarnons.length) tick(ws.archonHunt?.expiry, tk('circuit', `Incarnons <b>${incarnons.map(esc).join(', ')}</b>`));
+  if (ws.steelPath?.currentReward) tick(ws.steelPath.expiry, tk('steel', `Steel Path honors <b>${esc(ws.steelPath.currentReward.name)}</b>`));
   t.sort((a, b) => a[0] - b[0]);
   $('#ticker').innerHTML = (stale ? `<span class="tick tick-stale"><span class="dot off"></span>Game data from ${ago(wsAge())}</span>` : '')
     + t.map(x => x[1]).join('')
-    + `<a class="tick tick-more" href="#/live"><span class="sr-only">Now in Warframe</span>${icon('next')}</a>`;
+    + `<a class="tick tick-more" href="#/live" aria-label="See everything live now"><span>See all</span>${icon('next')}</a>`;
 
-  const cards = [`<a class="live-back" href="#/">${icon('back')} All items</a><div class="live-title"><h2>Now in Warframe</h2><span>PC · your local time</span></div>`];
-  if (stale) cards.push(`<p class="stale-note">Game data from ${ago(wsAge())}, still checking for newer. Anything already over is greyed out.</p>`);
+  const cards = [];
+  const title = `<div class="live-title"><h2>Live now</h2><span>PC · your local time</span></div>`
+    + (stale ? `<p class="stale-note">Game data from ${ago(wsAge())}, still checking for newer. Anything already over is greyed out.</p>` : '');
 
   // the signature board leads: open fissures, closing soonest first; always shown, so an empty board says why
   const fis = (ws.fissures || []).filter(f => !f.expired && new Date(f.expiry) - now >= 120000);
@@ -1327,21 +1456,45 @@ function renderLive(animate = !liveShown) {
     ${list.length ? hiscore(list.map(fisRow), animate ? '' : 'still') : `<p class="muted" style="margin:0">${none}</p>`}
     <p class="note"><a href="#/farm" style="display:inline-flex;align-items:center;gap:4px">${fis.length ? 'Which relics to open' : 'Best relics to open'} ${icon('next')}</a></p></div>`);
 
-  if (cyc.length) cards.push(`<div class="card"><h2>Open worlds</h2><div class="cycles">${cyc.map(([n, c]) => `<div class="cycle${over(c) ? ' old' : ''}"><div class="where">${n}</div><div class="state st-${esc(c.state)}">${esc(c.state)}</div><div class="left">${cd(c.expiry, NEXT_STATE[c.state] ? `${NEXT_STATE[c.state]} in ` : 'changes in ')}</div></div>`).join('')}</div>
-    ${ws.duviriCycle?.choices?.length ? ws.duviriCycle.choices.map(ch => `<div class="label">${ch.category === 'hard' ? 'Steel Path Circuit · Incarnon Genesis this week' : 'Circuit · Warframes this week'}</div><div class="pills">${ch.choices.map(c => { const it = findByName(c); return it ? `<a class="pill" href="#/i/${esc(it.id)}">${esc(c)}</a>` : `<span class="pill">${esc(c)}</span>`; }).join('')}</div>`).join('') : ''}</div>`);
+  // each card the strip can open carries data-sec, and can take focus when it's opened
+  const sec = k => `data-sec="${k}" tabindex="-1"`;
+  if (cyc.length) cards.push(`<div class="card" ${sec('worlds')}><h2>Open worlds</h2><div class="cycles">${cyc.map(([n, c]) => `<div class="cycle${over(c) ? ' old' : ''}"><div class="where">${n}</div><div class="state st-${esc(c.state)}">${esc(c.state)}</div><div class="left">${cd(c.expiry, NEXT_STATE[c.state] ? `${NEXT_STATE[c.state]} in ` : 'changes in ')}</div></div>`).join('')}</div></div>`);
 
-  if (baro) cards.push(`<div class="card"><h2>Baro Ki’Teer <small>${baroHere ? `${esc(baro.location)} · leaves in ${cd(baro.expiry)}` : `arrives in ${cd(baro.activation)} · ${esc(baro.location)}`}</small></h2>
-    ${baroHere && baro.inventory?.length ? baroStock(baro.inventory) : '<p class="muted" style="margin:0">His stock shows up here when he arrives.</p>'}</div>`);
+  // the Circuit's weekly choices: Warframes in the normal Circuit, Incarnon Genesis weapons in the Steel Path one
+  const pillFor = c => { const it = findByName(c); return it ? `<a class="pill" href="#/i/${esc(it.id)}">${esc(c)}</a>` : `<span class="pill">${esc(c)}</span>`; };
+  const circuit = ws.duviriCycle?.choices || [];
+  if (circuit.length) cards.push(`<div class="card" ${sec('circuit')}><h2>The Circuit this week</h2>
+    ${circuit.map(ch => `<div class="label"${ch === circuit[0] ? ' style="margin-top:0"' : ''}>${ch.category === 'hard' ? 'Steel Path · Incarnon Genesis' : 'Normal · Warframe parts'}</div><div class="pills">${ch.choices.map(pillFor).join('')}</div>`).join('')}</div>`);
 
-  if (ws.sortie?.variants?.length) cards.push(`<div class="card"><h2>Sortie <small>${esc(ws.sortie.boss)} · ${cd(ws.sortie.expiry, 'ends in ')}</small></h2><ul class="list">
+  // Baro: while he's here, his stock; before that, where and when he lands, in your local time
+  const when = d => new Date(d).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  if (baro) cards.push(`<div class="card" ${sec('baro')}><h2>Baro Ki’Teer <small>${baroHere ? `${esc(baro.location)} · ${cd(baro.expiry, 'leaves in ')}` : `${cd(baro.activation, 'arrives in ')}`}</small></h2>
+    ${baroHere && baro.inventory?.length ? baroStock(baro.inventory) : `<p style="margin:0">He lands at <b>${esc(baro.location)}</b> on ${esc(when(baro.activation))}. His stock shows up here when he does.</p>`}</div>`);
+
+  // alerts: what each one is, where, against whom, and what it gives
+  if (alerts.length) cards.push(`<div class="card" ${sec('alerts')}><h2>Alerts <small>${alerts.length} active</small></h2><ul class="list">
+    ${alerts.map(a => { const m = a.mission; return `<li>${esc(m.type)} <span class="node">${nodeName(m.node)}</span>
+      <div class="sub">${[factionName(m.faction), m.minEnemyLevel != null ? `level ${m.minEnemyLevel}–${m.maxEnemyLevel}` : '', m.nightmare ? 'Nightmare' : '', m.archwingRequired ? 'Archwing' : ''].filter(Boolean).map(esc).join(' · ')} · ${cd(a.expiry, 'ends in ')}</div>
+      ${rewardList(m.reward) ? `<div class="sub">Rewards ${rewardList(m.reward)}</div>` : ''}</li>`; }).join('')}</ul></div>`);
+
+  if (ws.sortie?.variants?.length) cards.push(`<div class="card" ${sec('sortie')}><h2>Sortie <small>${esc(ws.sortie.boss)} · ${cd(ws.sortie.expiry, 'ends in ')}</small></h2><ul class="list">
     ${ws.sortie.variants.map(v => `<li>${esc(v.missionType)} <span class="node">${esc(v.node)}</span><div class="sub">${esc(v.modifier)}</div></li>`).join('')}</ul></div>`);
 
-  if (ws.archonHunt?.missions?.length) cards.push(`<div class="card"><h2>Archon Hunt <small>${ws.archonHunt.boss ? `${esc(ws.archonHunt.boss)} · ` : ''}${cd(ws.archonHunt.expiry, 'ends in ')}</small></h2>
+  if (ws.archonHunt?.missions?.length) cards.push(`<div class="card" ${sec('archon')}><h2>Archon Hunt <small>${ws.archonHunt.boss ? `${esc(ws.archonHunt.boss)} · ` : ''}${cd(ws.archonHunt.expiry, 'ends in ')}</small></h2>
     ${archon ? `<p style="margin:0 0 8px">Rewards ${/^[AEIOU]/.test(archon.shard) ? 'an' : 'a'} <b>${esc(archon.shard)} Archon Shard</b>.</p>` : ''}<ul class="list">
     ${ws.archonHunt.missions.map(m => `<li>${esc(m.type)} <span class="node">${esc(m.node)}</span></li>`).join('')}</ul></div>`);
 
-  if (ws.steelPath?.currentReward) cards.push(`<div class="card"><h2>Steel Path honors <small>rotates in ${cd(ws.steelPath.expiry)}</small></h2>
-    <p style="margin:0">Teshin has <b>${nameLink(ws.steelPath.currentReward.name)}</b> for ${ws.steelPath.currentReward.cost} Steel Essence.</p></div>`);
+  if (arbi) cards.push(`<div class="card" ${sec('arbitration')}><h2>Arbitration <small>${cd(arbi.expiry, 'ends in ')}</small></h2>
+    <p style="margin:0">${esc(arbi.type)} <span class="node">${nodeName(arbi.node)}</span>${arbi.enemy ? ` · ${esc(factionName(arbi.enemy))}` : ''}</p></div>`);
+
+  // Teshin's weekly item, and the next two in his rotation
+  if (ws.steelPath?.currentReward) {
+    const rot = ws.steelPath.rotation || [], k = rot.findIndex(r => r.name === ws.steelPath.currentReward.name);
+    const next = k < 0 ? [] : [1, 2].map(d => rot[(k + d) % rot.length]).filter(Boolean);
+    cards.push(`<div class="card" ${sec('steel')}><h2>Steel Path honors <small>${cd(ws.steelPath.expiry, 'changes in ')}</small></h2>
+    <p style="margin:0">Teshin has <b>${nameLink(ws.steelPath.currentReward.name)}</b> for ${ws.steelPath.currentReward.cost} Steel Essence.</p>
+    ${next.length ? `<p class="note">Next week: ${nameLink(next[0].name)} for ${next[0].cost}${next[1] ? `, then ${nameLink(next[1].name)} for ${next[1].cost}` : ''}.</p>` : ''}</div>`);
+  }
 
   const inv = uniqueInvasions(ws.invasions);
   if (inv.length) cards.push(`<div class="card"><h2>Invasions</h2><ul class="list">${inv.map(i => {
@@ -1353,18 +1506,42 @@ function renderLive(animate = !liveShown) {
   // unfinished game strings arrive as "[PH] …"; a challenge without a real title is left out, a placeholder description is dropped
   const ph = s => /^\s*\[PH\]/i.test(s || '');
   const nw = (ws.nightwave?.activeChallenges || []).filter(c => !ph(c.title));
-  if (nw.length) cards.push(`<div class="card"><h2>Nightwave <small>season ${esc(ws.nightwave.season)}</small></h2><ul class="list">
-    ${nw.sort((a, b) => (a.isDaily ? 0 : 1) - (b.isDaily ? 0 : 1) || b.reputation - a.reputation).map(c => `<li>${esc(c.title)} <span class="node">${fmt(c.reputation)} standing${c.isDaily ? ' · daily' : c.isElite ? ' · elite' : ''}</span>${c.desc && !ph(c.desc) ? `<div class="sub">${esc(c.desc)}</div>` : ''}</li>`).join('')}</ul></div>`);
+  // the week's acts lead (elite first, they're worth the most); the dailies fold away
+  const nwRow = c => `<li>${esc(c.title)} <span class="node">${fmt(c.reputation)} standing${c.isElite ? ' · elite' : ''}</span>${c.desc && !ph(c.desc) ? `<div class="sub">${esc(c.desc)}</div>` : ''}</li>`;
+  const weekly = nw.filter(c => !c.isDaily).sort((a, b) => b.reputation - a.reputation), daily = nw.filter(c => c.isDaily);
+  if (nw.length) cards.push(`<div class="card" ${sec('nightwave')}><h2>Nightwave <small>season ${esc(ws.nightwave.season)}${weekly[0] ? ` · ${cd(weekly[0].expiry, 'new acts in ')}` : ''}</small></h2>
+    ${weekly.length ? `<ul class="list">${weekly.map(nwRow).join('')}</ul>` : ''}
+    ${daily.length ? `<details class="more-list"><summary>${daily.length} daily ${daily.length === 1 ? 'act' : 'acts'}</summary><ul class="list">${daily.map(nwRow).join('')}</ul></details>` : ''}</div>`);
 
-  $('#live').innerHTML = cards.join('');
+  // Varzia's Prime Resurgence: the Primes she has, linked; bundles and cosmetics counted
+  const vt = ws.vaultTrader;
+  if (vt?.inventory?.length && new Date(vt.expiry) > now) {
+    const primes = [...new Map(vt.inventory.map(i => findByName(varziaName(i.item))).filter(it => it && it.prime).map(it => [it.id, it])).values()]
+      .sort((a, b) => ORDER.indexOf(a.cat) - ORDER.indexOf(b.cat) || a.n.localeCompare(b.n));
+    const rest = vt.inventory.length - vt.inventory.filter(i => findByName(varziaName(i.item))?.prime).length;
+    cards.push(`<div class="card" ${sec('varzia')}><h2>Prime Resurgence <small>Varzia · ${esc(vt.location)} · ${cd(vt.expiry, 'ends in ')}</small></h2>
+      ${primes.length ? `<div class="pills">${primes.map(it => `<a class="pill" href="#/i/${esc(it.id)}">${esc(it.n)}</a>`).join('')}</div>` : ''}
+      <p class="note">${primes.length ? 'Back from the Vault for Aya while she has them.' : ''}${rest ? ` Plus ${rest} ${rest === 1 ? 'bundle or cosmetic' : 'bundles and cosmetics'}.` : ''}</p></div>`);
+  }
+
+  // Darvo's deal of the day
+  const deal = (ws.dailyDeals || []).find(d => new Date(d.expiry) > now);
+  if (deal) cards.push(`<div class="card" ${sec('darvo')}><h2>Darvo’s deal <small>${cd(deal.expiry, 'ends in ')}</small></h2>
+    <p style="margin:0">${nameLink(deal.item)} for <b>${fmt(deal.salePrice)} platinum</b> <span class="muted">(${deal.discount}% off ${fmt(deal.originalPrice)})</span>${deal.total ? ` · ${deal.sold >= deal.total ? 'sold out' : `${fmt(deal.total - deal.sold)} of ${fmt(deal.total)} left`}` : ''}</p></div>`);
+
+  $('#live').innerHTML = `${title}<div class="live-cards">${cards.join('')}</div>`;
   $('#fiss-seg')?.addEventListener('click', e => { const m = e.target.closest('button')?.dataset.mode; if (m) { fissMode = m; renderLive(true); } });
+  // a strip item clicked before the game data arrived: open its card now
+  if (liveJump) jumpToLive(liveJump);
+  // a search typed before the game data arrived gets its live row now
+  updateLiveHint();
 }
 
 function tickCountdowns() {
   let ended = false;
   document.querySelectorAll('.cd[data-exp]').forEach(el => {
     if (left(el.dataset.exp) === 'ended') ended = true;
-    el.innerHTML = unitize(cdText(el.dataset.exp, el.dataset.prefix));
+    el.textContent = cdText(el.dataset.exp, el.dataset.prefix);
     // board rows turn pink in their last ten minutes, as the clock runs
     const sc = el.closest('.hs-score');
     if (sc) sc.classList.toggle('soon', new Date(el.dataset.exp) - Date.now() < 10 * 60 * 1000);
@@ -1378,11 +1555,13 @@ function bind() {
   // plain toggle buttons (aria-pressed): they filter one list, so they're not tabs with panels
   $('#cats').innerHTML = CATS.map(([k, l]) => `<button class="chip" type="button" data-cat="${k}" aria-pressed="${k === state.cat}" style="--hue:${HUE[k]}">${l}</button>`).join('');
   $('#cats').addEventListener('click', e => {
-    const k = e.target.closest('.chip')?.dataset.cat; if (!k) return;
-    state.cat = k;
-    document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.cat === k));
-    applyFilters();
+    const k = e.target.closest('.chip')?.dataset.cat; if (k) setCat(k);
   });
+  $('#f-cat').innerHTML = CATS.map(([k, l]) => `<option value="${k}">${k === 'all' ? 'All items' : l}</option>`).join('');
+  $('#f-cat').addEventListener('change', e => setCat(e.target.value));
+  showWishCount();
+  // route() puts pages back where they were, once their content is there
+  history.scrollRestoration = 'manual';
   let timer;
   const flush = () => {
     clearTimeout(timer);
@@ -1390,12 +1569,15 @@ function bind() {
     state.q = $('#q').value.trim();
     applyFilters();
     // where the list isn't on screen (phones, Farm now), typing on a page switches to the results, or nothing visible would change
-    if (state.current && state.q && (phone() || document.body.classList.contains('farm'))) location.hash = listHref();
+    if (!listShown() && state.q) location.hash = listHref();
     else { syncSearchURL(); syncListLinks(); }
   };
   const clearSearch = () => { $('#q').value = ''; flush(); };
   $('#list-q').addEventListener('click', e => { if (e.target.closest('button')) { clearSearch(); $('#q').focus(); } });
-  $('.brand').addEventListener('click', clearSearch);
+  // the logo starts over; so does Items when the list is already open. From another page, Items returns to the list as you left it
+  const startOver = () => { clearTimeout(timer); $('#q').value = ''; state.q = ''; clearFilters(); };
+  $('.brand').addEventListener('click', startOver);
+  $('.nav a[href="#/"]').addEventListener('click', e => { if (!state.current) { e.preventDefault(); startOver(); window.scrollTo(0, 0); } });
   $('#q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(flush, 90); });
   $('#q').addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1420,7 +1602,12 @@ function bind() {
     if (e.key === 'Escape' && state.current && !typing) location.hash = listHref();
   });
   // phones: the whole live strip opens the live panel
-  $('#ticker').addEventListener('click', e => { if (phone() && !e.target.closest('a')) location.hash = '#/live'; });
+  $('#ticker').addEventListener('click', e => {
+    // clicking the item whose card is already open re-opens it (the link alone wouldn't change the address)
+    const a = e.target.closest('a.tick[href^="#/live?s="]');
+    if (a && location.hash === a.getAttribute('href')) { e.preventDefault(); jumpToLive(a.getAttribute('href').split('=')[1]); return; }
+    if (phone() && !e.target.closest('a')) location.hash = '#/live';
+  });
   for (const [id, key] of [['#f-prime', 'prime'], ['#f-unvaulted', 'unvaulted'], ['#f-tradable', 'tradable']]) {
     $(id).addEventListener('change', e => { state[key] = e.target.checked; applyFilters(); });
   }
@@ -1432,8 +1619,8 @@ function bind() {
     const u = e.target.closest('[data-unwish]');
     if (u) {
       const id = u.dataset.unwish;
-      wish.delete(id); saveWish(); renderClan(state.view);
-      toast(`Removed ${state.byId.get(id)?.n || 'item'} from your wishlist.`, 'Undo', () => { wish.add(id); saveWish(); renderClan(state.view); });
+      wish.delete(id); saveWish(); renderWishlist();
+      toast(`Removed ${state.byId.get(id)?.n || 'item'} from your wishlist.`, 'Undo', () => { wish.add(id); saveWish(); if (state.current === 'wishlist') renderWishlist(); });
       return;
     }
     const fb = e.target.closest('[data-farm]');
@@ -1469,7 +1656,7 @@ function bind() {
 bind();
 skeletonRows();
 liveSkeleton();
-loadLive().then(() => { if (state.items.length && state.current && !state.current.startsWith('loc:')) route(); });
+loadLive().then(() => { if (state.items.length && state.current && state.current !== 'live' && !state.current.startsWith('loc:')) route(); });
 setInterval(tickCountdowns, 1000);
 setInterval(loadLive, 5 * 60 * 1000);
 try {

@@ -391,6 +391,9 @@ function fixRequiem(drops = [], itemName) {
   });
 }
 
+// "Braton Incarnon Genesis" in WFCD's Misc list -> "Braton" has an Incarnon form
+const incarnonBases = new Set(raw.Misc.map(m => m.name?.match(/^(.+) Incarnon Genesis$/)?.[1]).filter(Boolean));
+
 // ---------- build entries ----------
 const WEAPON_CATS = new Set(['primary', 'secondary', 'melee', 'archwing', 'companion']);
 const DMG_KEYS = ['impact', 'puncture', 'slash', 'heat', 'cold', 'electricity', 'toxin', 'blast', 'radiation', 'gas', 'magnetic', 'viral', 'corrosive', 'void', 'tau', 'true'];
@@ -465,6 +468,8 @@ for (const { cat, x } of sources) {
   }
 
   if (cat === 'resource') e.farm = farmFor(x.name);
+  // weapons with an Incarnon Genesis adapter (from the Circuit), so a search for "incarnon" finds them
+  if (WEAPON_CATS.has(cat) && !x.isPrime && incarnonBases.has(x.name)) e.incarnon = 1;
   // WFCD lists Syndicate offerings as 100% drops ("Red Veil, Exalted"): they become sales, with the rank needed
   const offers = [], realDrops = [];
   for (const d of fixRequiem(x.drops, x.name)) {

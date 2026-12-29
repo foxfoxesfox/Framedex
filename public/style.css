@@ -4,7 +4,6 @@
 /* self-hosted fonts (SIL Open Font License), latin subset */
 @font-face { font-family: 'Bungee'; font-style: normal; font-weight: 400; font-display: swap; src: url('fonts/Bungee-400-latin.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: 'Rubik'; font-style: normal; font-weight: 400 700; font-display: swap; src: url('fonts/Rubik-latin.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: 'Silkscreen'; font-style: normal; font-weight: 400; font-display: swap; src: url('fonts/Silkscreen-400-latin.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 :root {
   /* night arcade ground and cabinets */
   --bg: #120d22;
@@ -38,9 +37,9 @@
   /* rarity */
   --common: #c2a68a; --uncommon: #d8d4e8; --rare: var(--yellow); --legendary: var(--violet);
 
-  /* type scale: one size per role. Rubik reads, Bungee titles (18px+ only), Silkscreen digits (16/24px, its crisp pixel grid).
+  /* type scale: one size per role. Rubik for everything people read, numbers included; Bungee for titles only (18px+).
      Weights: 400 to read, 500 for labels, 600 for names and emphasis */
-  --fs-micro: 12px; --fs-meta: 13px; --fs-ui: 14px; --fs-body: 16px; --fs-title: 18px;
+  --fs-micro: 12px; --fs-meta: 14px; --fs-ui: 15px; --fs-body: 16px; --fs-title: 18px;
   --fs-page: 24px; --fs-hero: 32px;
   --fs-score: 16px; --fs-score-lg: 24px;
 
@@ -52,7 +51,6 @@
   --ease: cubic-bezier(.16, 1, .3, 1);
   --marquee: "Bungee", "Rubik", system-ui, sans-serif;
   --body: "Rubik", system-ui, sans-serif;
-  --score: "Silkscreen", ui-monospace, monospace;
   color-scheme: dark;
 }
 
@@ -111,12 +109,21 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .nav { display: flex; gap: 4px; margin-left: auto; flex: none; }
 .nav a { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: var(--r-ctl); color: var(--text-2); text-decoration: none; font-weight: 500; font-size: var(--fs-ui); transition: color .15s, background-color .15s; }
 .nav a:hover { color: var(--text); background: var(--surface); }
-.nav a[aria-current="page"] { color: var(--on-color); background: var(--magenta); }
+/* "page": this section; "true": an item or location opened from it */
+.nav a[aria-current="page"], .nav a[aria-current="true"] { color: var(--on-color); background: var(--magenta); }
+.nav-n { min-width: 20px; padding: 0 4px; border-radius: 999px; background: var(--raise); color: var(--text); font-size: var(--fs-micro); font-weight: 600; line-height: 20px; text-align: center; }
+.nav a[aria-current="page"] .nav-n { background: var(--on-color); }
+.nav-n[hidden] { display: none; }
+
+@media (min-width: 961px) and (max-width: 1240px) {
+  .nav a svg.i, .brand small { display: none; }
+  .nav a { padding: 0 8px; }
+}
 
 /* ---------- live strip: dark, with cyan only where something is live ---------- */
 .ticker {
   display: flex; gap: 24px; align-items: center; overflow-x: auto; scrollbar-width: none;
-  padding: 0 24px; min-height: 36px; font-size: var(--fs-meta); white-space: nowrap;
+  padding: 0 0 0 24px; min-height: 40px; font-size: var(--fs-meta); white-space: nowrap;
   background: var(--panel); color: var(--text-2); border-bottom: 1px solid var(--line-soft);
 }
 .ticker::-webkit-scrollbar { display: none; }
@@ -124,10 +131,27 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .tick { display: inline-flex; gap: 8px; align-items: center; color: var(--text-2); }
 .tick b { color: var(--text); font-weight: 600; }
 .tick b[class^="st-"] { color: var(--cyan); text-transform: capitalize; }
+/* a search for "incarnon", "baro"…: one row above the results that opens the live card */
+.live-hint { display: grid; grid-template-columns: 16px minmax(0, 1fr) 16px; gap: 12px; align-items: center; margin: 0 0 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--panel); color: var(--text-2); text-decoration: none; transition: border-color .15s var(--ease), background-color .15s var(--ease); }
+.live-hint:hover { border-color: var(--cyan); color: var(--text); }
+.live-hint .i:first-child { color: var(--cyan); }
+.live-hint b { display: block; color: var(--text); font-weight: 500; }
+.live-hint small { display: block; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
+/* strip items are links to their card in the live panel: quiet until hovered */
+a.tick { text-decoration: none; border-radius: var(--r-xs); }
+a.tick:hover b, a.tick:hover { color: var(--text); }
+a.tick:hover b { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line); }
+a.tick:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+/* the live card a strip item opened is outlined for a moment */
+#live .card:focus { outline: none; }
+#live .card.flash { animation: flash 1.6s var(--ease); }
+@keyframes flash { 0%, 40% { box-shadow: 0 0 0 2px var(--yellow); } 100% { box-shadow: 0 0 0 2px transparent; } }
 .tick .dot { width: 8px; height: 8px; border-radius: 2px; background: var(--cyan); }
 .tick .dot.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--faint); }
-/* phones: a chevron pinned to the strip's right edge says the strip opens the live panel */
-.tick-more { display: none; color: var(--muted); }
+/* "See all" stays pinned to the strip's right edge: the strip is cut off there, and this opens everything */
+.tick-more { align-self: stretch; position: sticky; right: 0; margin-left: auto; padding: 0 24px 0 32px; gap: 4px; background: linear-gradient(90deg, transparent, var(--panel) 24px); color: var(--text); font-weight: 600; }
+.tick-more:hover span { text-decoration: underline; text-underline-offset: 3px; }
+body.live .tick-more { display: none; }
 
 /* ---------- layout ---------- */
 .layout {
@@ -137,9 +161,13 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 @media (min-width: 961px) {
   /* a page open: it gets the larger share, the list stays beside it */
   body.item .layout { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
-  /* Farm now: the boards are the page, so it takes the full width */
-  body.farm .list-pane { display: none; }
-  body.farm .side-pane { grid-column: 1 / -1; position: static; max-height: none; overflow: visible; }
+  /* Live now, Farm now, Wishlist and Clan are pages of their own, so they take the full width */
+  body.full .list-pane { display: none; }
+  body.full .side-pane { grid-column: 1 / -1; position: static; max-height: none; overflow: visible; }
+  body.narrow .detail { max-width: 860px; margin: 0 auto; }
+  /* the live page: cards fill two columns, the fissure board first */
+  body.live .live-cards { columns: 2; column-gap: 12px; }
+  body.live .live-cards .card { break-inside: avoid; margin: 0 0 12px; }
   /* the live panel is on screen and says how old the data is itself */
   body:not(.item) .tick-stale { display: none; }
 }
@@ -164,9 +192,10 @@ h1 { font: 400 var(--fs-page)/1.2 var(--marquee); overflow: hidden; text-overflo
 .toggle { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; transition: color .15s; }
 .toggle:hover, .toggle:has(input:checked) { color: var(--text); }
 .toggle input { accent-color: var(--magenta); margin: 0; width: 16px; height: 16px; cursor: pointer; }
+.cat-pick { display: none; }
 .sort { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
-.sort select { height: 32px; background: var(--surface); border: 2px solid var(--line); border-radius: var(--r-sm); padding: 0 8px; cursor: pointer; }
-.sort select:hover { border-color: #4a3a82; }
+.sort select, .cat-pick select { height: 32px; background: var(--surface); border: 2px solid var(--line); border-radius: var(--r-sm); padding: 0 8px; cursor: pointer; }
+.sort select:hover, .cat-pick select:hover { border-color: #4a3a82; }
 
 /* ---------- rows ---------- */
 .rows { list-style: none; margin: 0; padding: 0; border: 2px solid var(--line-soft); border-radius: var(--r); overflow: hidden; background: var(--surface); }
@@ -223,8 +252,15 @@ a.badge.live:hover { background: #7ff0f2; }
 /* detail */
 .detail { animation: arrive .22s var(--ease); }
 @keyframes arrive { from { opacity: .35; transform: translateY(6px); } }
-.detail-close { display: inline-flex; gap: 4px; align-items: center; margin: 0 0 12px; padding: 4px 12px 4px 8px; text-decoration: none; font-size: var(--fs-meta); font-weight: 500; border-radius: var(--r-ctl); background: rgba(18, 13, 34, .82); color: var(--text); transition: background-color .15s; }
-.detail-close:hover { background: var(--on-color); }
+.detail:focus, .live:focus { outline: none; }
+/* the bar above an item or location: where you are on the left, the way out on the right; it stays in view while the panel scrolls */
+.crumbs { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 0 8px; background: var(--bg); }
+.trail { display: flex; gap: 8px; min-width: 0; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+.trail b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.trail a:hover { color: var(--magenta-ink); }
+.detail-close { display: inline-flex; flex: none; gap: 4px; align-items: center; height: 36px; padding: 0 12px 0 8px; text-decoration: none; font-size: var(--fs-meta); font-weight: 500; border-radius: var(--r-ctl); background: var(--raise); color: var(--text); transition: background-color .15s; }
+.detail-close span { display: inline-flex; align-items: center; gap: 4px; }
+.detail-close:hover { background: var(--line); }
 .detail-close .m { display: none; }
 
 /* the marquee: item header block filled with the item's category hue, the one bright block on the screen */
@@ -294,7 +330,7 @@ a.badge.live:hover { background: #7ff0f2; }
 .route { color: var(--text-2); max-width: 68ch; line-height: 1.6; text-wrap: pretty; }
 .route p { margin: 0 0 8px; }
 .route p:last-child { margin-bottom: 0; }
-.route a { color: var(--text); text-decoration-color: var(--line); }
+.route a { color: var(--text); }
 .route a:hover { color: var(--magenta-ink); text-decoration-color: var(--magenta); }
 .route b { color: var(--yellow); }
 .part { padding: 12px 0; border-top: 1px solid var(--line-soft); }
@@ -302,12 +338,11 @@ a.badge.live:hover { background: #7ff0f2; }
 /* the part name, its sources and the vaulted fold all start on one line: 32px thumb + 12px gap */
 .part-head { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; }
 .part-head .nm { font-weight: 600; }
-.part-head .nm a { text-decoration: none; }
-.part-head .nm a:hover { color: var(--magenta-ink); text-decoration: underline; }
+.part-head .nm a:hover { color: var(--magenta-ink); text-decoration-color: currentColor; }
 .part-head .meta { color: var(--muted); font-size: var(--fs-meta); }
 .part-val { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .ducats { color: var(--yellow); font-size: var(--fs-meta); font-weight: 600; white-space: nowrap; }
-.pp { font-size: var(--fs-meta); font-weight: 600; white-space: nowrap; display: inline-flex; gap: 8px; align-items: center; }
+.pp { font-size: var(--fs-body); font-weight: 600; white-space: nowrap; display: inline-flex; gap: 8px; align-items: center; }
 .pp:empty { display: none; }
 /* the platinum figure ends each row, so the column lines up whether or not a part has a badge */
 .pv { min-width: 4ch; text-align: right; }
@@ -316,8 +351,8 @@ a.badge.live:hover { background: #7ff0f2; }
 .drops li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 32px; padding: 4px 0; }
 .drops .loc { min-width: 0; color: var(--text-2); display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .drops .loc .hue { margin-right: 0; } /* the flex gap already spaces it */
-.drops .loc a { text-decoration: none; }
-.drops .loc a:hover { color: var(--magenta-ink); text-decoration: underline; }
+.drops .loc a.badge { text-decoration: none; }
+.drops .loc a:not(.badge):hover { color: var(--magenta-ink); text-decoration-color: currentColor; }
 .drops .loc.vaulted a { color: var(--muted); }
 .drops .ch { color: var(--muted); white-space: nowrap; }
 .drops .ch b { color: var(--text); font-weight: 600; }
@@ -325,7 +360,7 @@ a.badge.live:hover { background: #7ff0f2; }
 .drops.flat { padding: 0; margin: 0; }
 /* farming spots: node and planet, with mission type, enemy and level on a second line */
 .spots .node { color: var(--text); font-weight: 600; }
-.spot-meta { display: block; color: var(--muted); margin-top: 2px; }
+.spot-meta { display: block; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
 .spots li { padding: 8px 0; }
 .drops.flat li + li { border-top: 1px solid var(--line-soft); }
 /* the drop a location page was opened for */
@@ -347,7 +382,7 @@ a.badge.live:hover { background: #7ff0f2; }
 .answer-grid { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
 .answer-grid.two { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 12px 24px; }
 .answer-grid dt { color: var(--muted); font-size: var(--fs-meta); }
-.answer-grid dd { margin: 4px 0 0; font: 400 var(--fs-score-lg)/1.2 var(--score); color: var(--yellow); }
+.answer-grid dd { margin: 4px 0 0; font-size: var(--fs-score-lg); font-weight: 600; line-height: 1.2; color: var(--yellow); }
 .answer-grid dd .none { font: 500 var(--fs-ui)/1.6 var(--body); color: var(--muted); }
 .answer-note { margin: 8px 0 0; color: var(--text-2); font-size: var(--fs-meta); line-height: 1.45; max-width: 60ch; }
 #price > .answer-note:first-child { margin-top: 0; }
@@ -361,32 +396,32 @@ a.badge.live:hover { background: #7ff0f2; }
 a.pill:hover { border-color: var(--magenta); color: var(--magenta-ink); }
 
 /* ---------- the signature: arcade high-score board ---------- */
-.hiscore { list-style: none; margin: 0; padding: 8px 12px; background: var(--bg); border-radius: 12px; counter-reset: rank; }
-.hiscore li { display: grid; grid-template-columns: 32px 56px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 0; counter-increment: rank; }
+.hiscore { --tag: 76px; list-style: none; margin: 0; padding: 8px 12px; background: var(--bg); border-radius: 12px; counter-reset: rank; }
+.hiscore li { display: grid; grid-template-columns: var(--tag) minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 0; counter-increment: rank; }
 .hiscore li + li { border-top: 1px dashed var(--line-soft); }
-.hiscore li::before { content: counter(rank, decimal-leading-zero); font: 400 var(--fs-score)/1 var(--score); color: var(--faint); }
+/* only a real ranking (best relics) is numbered; fissures and rewards are lists, so a number there would mislead */
+.hiscore.ranked { --tag: 60px; }
+.hiscore.ranked li { grid-template-columns: 24px var(--tag) minmax(0, 1fr) auto; }
+.hiscore.ranked li::before { content: counter(rank); font-size: var(--fs-score); font-weight: 600; line-height: 1; color: var(--muted); }
 .hiscore.ranked li:first-child::before { color: var(--yellow); }
-/* tier and rarity tags read the way the game writes them: Lith, Omn, Rare */
+/* tier and rarity tags read the way the game writes them: Lith, Requiem, Uncommon */
 .hs-tag { font: 600 var(--fs-micro)/1 var(--body); color: var(--on-color); background: var(--tier, var(--faint)); border-radius: var(--r-xs); padding: 4px; text-align: center; white-space: nowrap; }
-.hiscore.notag li { grid-template-columns: 32px minmax(0, 1fr) auto; }
+.hiscore.notag li { grid-template-columns: minmax(0, 1fr) auto; }
+.hiscore.ranked.notag li { grid-template-columns: 24px minmax(0, 1fr) auto; }
 .hiscore.notag .hs-tag { display: none; }
-/* boards that aren't a ranking (e.g. relic rewards in drop-slot order) show no rank numbers */
-.hiscore.norank li { grid-template-columns: 56px minmax(0, 1fr) auto; }
-.hiscore.norank li::before { display: none; }
-.hs-tag abbr { text-decoration: none; }
 .hs-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-.hs-name a { text-decoration: none; }
-.hs-name a:hover { color: var(--magenta-ink); text-decoration: underline; }
+.hs-name a:hover { color: var(--magenta-ink); text-decoration-color: currentColor; }
 .hs-name small { display: block; font-weight: 400; font-size: var(--fs-meta); color: var(--muted); }
-.hs-score { font: 400 var(--fs-score)/1 var(--score); color: var(--yellow); white-space: nowrap; text-align: right; }
+.hs-score { font-size: var(--fs-score); font-weight: 600; line-height: 1.2; color: var(--yellow); white-space: nowrap; text-align: right; }
 .hs-score.soon { color: var(--magenta-ink); }
 .hs-score.cool { color: var(--text-2); }
 .hs-score .cd { color: inherit; font: inherit; }
 .hs-score .none { font: 500 var(--fs-meta)/1 var(--body); color: var(--muted); }
 .hs-name small .cd { color: var(--text-2); }
-/* unit letters and symbols beside pixel digits: small Rubik, so "19m 29s" and "≈5.7p" read naturally */
-.hs-score .u, .answer-grid dd .u { font: 500 var(--fs-meta)/1 var(--body); margin: 0 1px; }
-.answer-grid dd .u { font-size: var(--fs-ui); }
+/* a price column that mixes "6p" and "6.1p": the whole numbers step in by one decimal place, so the digits line up */
+.hiscore:has(.dec) .int, .card:has(.pv .dec) .pv .int { margin-right: calc(1ch + .28em); }
+/* links inside boards and lists are underlined, so it's clear what opens another page */
+.hs-name a, .drops .loc a, .part-head .nm a, .baro-inv a, .list a, .wish-list a, .route a, #live .card p a, .stat a { text-decoration: underline; text-decoration-color: var(--faint); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 /* scores step in character by character when a board first appears; a refreshed board ("still") just updates */
 .hiscore .hs-score { animation: tally .42s steps(7, end) both; animation-delay: calc(var(--i, 0) * 45ms); }
 .hiscore.still .hs-score { animation: none; }
@@ -396,6 +431,8 @@ a.pill:hover { border-color: var(--magenta); color: var(--magenta-ink); }
 /* Farm now: tier boards two to a row on a wide screen, and a jump row to each */
 .farm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; align-items: start; margin-top: 12px; }
 .farm-grid > .card + .card { margin-top: 0; }
+/* the counts always take their own line, so the boards beside each other start level */
+.farm-grid > .card > h2 small { flex-basis: 100%; }
 .farm-grid + .card { margin-top: 12px; }
 .farm-grid > .card:focus { outline: none; }
 .farm-grid > .card:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; border-radius: var(--r); }
@@ -431,7 +468,6 @@ a.pill:hover { border-color: var(--magenta); color: var(--magenta-ink); }
 /* old game data: said once at the top of the live panel; cycles that are over go grey */
 .stale-note { margin: 0 0 12px; padding: 12px 16px; border-radius: var(--r-sm); border: 1.5px dashed var(--line); color: var(--text-2); font-size: var(--fs-meta); }
 .cycle.old .state, .cycle.old .left { color: var(--faint); }
-.live-back { display: none; }
 .ticker:focus-visible { outline: 2px solid var(--yellow); outline-offset: -4px; border-radius: 0; }
 p { text-wrap: pretty; }
 /* the part a search pointed at */
@@ -482,8 +518,7 @@ p { text-wrap: pretty; }
 .baro-inv + .more-list { margin-top: 8px; }
 .baro-inv li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
 .baro-inv li:first-child { border-top: 0; }
-.baro-inv a { text-decoration: none; }
-.baro-inv a:hover { color: var(--magenta-ink); text-decoration: underline; }
+.baro-inv a:hover { color: var(--magenta-ink); text-decoration-color: currentColor; }
 .baro-inv .cr { color: var(--muted); font-weight: 400; }
 
 .thumb.glyph { display: grid; place-items: center; color: var(--muted); background: var(--panel); }
@@ -495,7 +530,7 @@ p { text-wrap: pretty; }
 .wish-list { list-style: none; margin: 0; padding: 0; }
 .wish-list li { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line-soft); }
 .wish-list li:first-child { border-top: 0; }
-.wish-list a { text-decoration: none; font-weight: 600; }
+.wish-list a { font-weight: 600; }
 .wish-list a:hover { color: var(--magenta-ink); }
 .wish-list .why { display: block; font-size: var(--fs-meta); font-weight: 400; color: var(--muted); }
 .icon-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-sm); border: 0; background: transparent; color: var(--muted); cursor: pointer; }
@@ -514,13 +549,22 @@ p { text-wrap: pretty; }
   .side-pane { position: static; max-height: none; overflow: visible; display: none; }
   body.item .side-pane, body.live .side-pane { display: block; }
   body.item .list-pane, body.live .list-pane { display: none; }
-  .ticker { padding: 0 0 0 24px; min-height: 44px; cursor: pointer; }
-  .tick-more { display: inline-flex; align-items: center; align-self: stretch; position: sticky; right: 0; margin-left: auto; padding: 0 16px 0 20px; background: linear-gradient(90deg, transparent, var(--panel) 16px); }
+  .ticker { min-height: 44px; cursor: pointer; }
+  .tick-more { padding: 0 16px 0 32px; }
+  /* the menu is a labelled bar at the bottom of the screen, always in reach */
+  .nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0; gap: 4px; padding: 4px 8px calc(4px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
+  .nav a { position: relative; flex: 1 1 0; min-width: 0; height: 52px; flex-direction: column; justify-content: center; gap: 4px; padding: 0 2px; font-size: var(--fs-micro); line-height: 1.2; white-space: nowrap; }
+  .nav a svg.i { width: 20px; height: 20px; }
+  .nav-n { position: absolute; top: 2px; left: calc(50% + 8px); min-width: 16px; line-height: 16px; }
+  body { padding-bottom: calc(61px + env(safe-area-inset-bottom)); }
+  #toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  /* one way back at the start of the page; the slim title bar takes over once it scrolls away */
+  .crumbs { position: static; padding-bottom: 12px; }
+  .trail { display: none; }
   /* the live panel itself is open: the strip would only repeat it */
   body.live .ticker { display: none; }
   .detail-close .d { display: none; }
-  .detail-close .m { display: inline; }
-  body.live .live-back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: 0 0 8px; padding: 0 16px 0 12px; border-radius: var(--r-ctl); background: var(--surface); color: var(--text); text-decoration: none; font-size: var(--fs-meta); font-weight: 500; }
+  .detail-close .m { display: inline-flex; }
 }
 @media (max-width: 600px) {
   /* logo and nav share the first row, which scrolls away; only the search row stays stuck (12px padding + 44px row + 8px gap) */
@@ -533,7 +577,6 @@ p { text-wrap: pretty; }
   .brand b { align-self: end; }
   .brand small { align-self: start; }
   .search kbd { display: none; }
-  .nav a span { display: none; }
   .layout, .foot { padding-left: 16px; padding-right: 16px; }
   .ticker { padding-left: 16px; gap: 20px; }
   /* the item's buttons fit one row: short labels, no external-link marks, Copy link as an icon */
@@ -547,12 +590,14 @@ p { text-wrap: pretty; }
   .jump { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 16px -16px 0; padding: 0 16px; }
   .jump::-webkit-scrollbar { display: none; }
   .jump button { height: 44px; flex: none; }
-  .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: -4px -16px 8px; padding: 4px 16px; mask-image: linear-gradient(90deg, #120d22 calc(100% - 32px), transparent); }
-  .chips::-webkit-scrollbar { display: none; }
-  .chip { height: 40px; padding: 0 16px; }
-  /* two filters a row, Sort at the end of the second, so nothing sits on a line of its own */
-  .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
-  .sort { justify-self: end; }
+  /* eleven chips would scroll off the side (Relics was the tenth), so the category is a menu here, next to Sort */
+  .chips { display: none; }
+  .filters { gap: 8px 16px; }
+  .cat-pick, .sort { display: flex; align-items: center; flex: 1 1 calc(50% - 8px); min-width: 0; margin: 0; gap: 8px; }
+  .cat-pick { order: -2; }
+  .sort { order: -1; }
+  .cat-pick select, .sort select { flex: 1; width: 0; min-width: 0; height: 44px; color: var(--text); font-size: var(--fs-body); }
+  .toggle { min-height: 40px; }
   .toggle input { width: 20px; height: 20px; }
   .card { padding: 16px; }
   .marquee .hero { grid-template-columns: 76px minmax(0, 1fr); gap: 12px; }
@@ -579,13 +624,14 @@ p { text-wrap: pretty; }
   .live-title { flex-direction: column; align-items: flex-start; gap: 4px; }
   .btn { height: 40px; }
   .hiscore { padding: 8px 12px; }
-  .hiscore li { grid-template-columns: 24px 44px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 8px 0; }
-  .hiscore.notag li { grid-template-columns: 24px minmax(0, 1fr) auto; }
-  .hiscore.norank li { grid-template-columns: 44px minmax(0, 1fr) auto; }
-  .hiscore li::before, .hs-tag, .hs-score { margin-top: 2px; }
+  .hiscore { --tag: 72px; }
+  .hiscore.ranked { --tag: 56px; }
+  .hiscore li { gap: 8px; align-items: start; }
+  .hiscore.ranked li { grid-template-columns: 16px var(--tag) minmax(0, 1fr) auto; }
+  .hiscore.ranked.notag li { grid-template-columns: 16px minmax(0, 1fr) auto; }
+  .hiscore li::before, .hs-tag, .hs-score { margin-top: 4px; }
   .vaulted-drops { margin-left: 0; }
   /* thumb-sized targets */
-  .nav a { min-width: 44px; min-height: 44px; padding: 0 12px; justify-content: center; }
   .detail-close { min-height: 44px; padding: 0 16px 0 12px; }
   .icon-btn { width: 44px; height: 44px; }
   .more-list > summary, .more { min-height: 44px; }
@@ -596,6 +642,9 @@ p { text-wrap: pretty; }
   .brand { min-height: 44px; }
   /* no scroll box inside the page scroll on a phone */
   .baro-inv { max-height: none; overflow: visible; }
+}
+@media (max-width: 359px) {
+  .cat-pick select, .sort select { padding: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Framedex by Planarcadia · Warframe item and relic lookup</title>
   <meta name="description" content="The Planarcadia clan’s Warframe lookup: how to get any item, where its parts drop, what it sells for, and which relics are worth opening now.">
   <meta name="theme-color" content="#120d22">
@@ -26,13 +26,16 @@
       <input id="q" type="search" placeholder="Search items, relics or missions" autocomplete="off" spellcheck="false">
       <kbd aria-hidden="true">/</kbd>
     </form>
-    <nav class="nav" aria-label="Pages">
-      <a href="#/farm" aria-label="Farm now"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg><span>Farm now</span></a>
-      <a href="#/clan" aria-label="Clan"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2c3 .1 5.5 2 5.5 5.3"/></svg><span>Clan</span></a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#/"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>Items</span></a>
+      <a href="#/live"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg><span>Live now</span></a>
+      <a href="#/farm"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg><span>Farm now</span></a>
+      <a href="#/wishlist"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg><span>Wishlist</span><b class="nav-n" id="wish-n" hidden></b></a>
+      <a href="#/clan"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2c3 .1 5.5 2 5.5 5.3"/></svg><span>Clan</span></a>
     </nav>
   </header>
 
-  <div class="ticker" id="ticker" role="region" tabindex="0" aria-label="Now in Warframe"><span class="muted">Loading live game data…</span></div>
+  <div class="ticker" id="ticker" role="region" tabindex="0" aria-label="Live now"><span class="muted">Loading live game data…</span></div>
 
   <main class="layout">
     <section class="list-pane" aria-labelledby="list-title">
@@ -43,9 +46,12 @@
       <p class="list-q" id="list-q" hidden></p>
       <div class="chips" id="cats" role="group" aria-label="Category"></div>
       <div class="filters">
+        <label class="cat-pick">Show
+          <select id="f-cat"></select>
+        </label>
         <label class="toggle"><input type="checkbox" id="f-prime"> Prime only</label>
         <label class="toggle"><input type="checkbox" id="f-unvaulted"> Hide vaulted</label>
-        <label class="toggle"><input type="checkbox" id="f-tradable"> Tradable only</label>
+        <label class="toggle"><input type="checkbox" id="f-tradable"> Tradable</label>
         <label class="sort">Sort
           <select id="f-sort">
             <option value="name">Name</option>
@@ -59,8 +65,8 @@
     </section>
 
     <aside class="side-pane" id="side">
-      <div id="detail" class="detail" hidden></div>
-      <div id="live" class="live"><p class="muted">Loading live game data…</p></div>
+      <div id="detail" class="detail" tabindex="-1" hidden></div>
+      <div id="live" class="live" tabindex="-1"><p class="muted">Loading live game data…</p></div>
     </aside>
   </main>
 
