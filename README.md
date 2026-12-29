@@ -29,7 +29,7 @@ Live at `wf.foxesvx.dev`.
 
 1. Push this folder to a GitHub repo.
 2. In Cloudflare: Workers & Pages → Create → Pages → Connect to Git → pick the repo.
-3. Framework preset: None · Build command: `npm run build` · Build output directory: `public`. Node 20 is pinned by `.node-version`.
+3. Framework preset: None · Build command: `npm run build` · Build output directory: `public`. Node 24 is pinned by `.node-version`. Keep it the same as `bot/.node-version`: Cloudflare may read either one when it builds the bot, which needs at least 22.19.
 4. Cloudflare picks up the `functions/` folder automatically, which gives you `/api/live` and `/api/price/:slug` with edge caching.
 5. Custom domains → add `wf.foxesvx.dev`.
 
