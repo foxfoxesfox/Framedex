@@ -288,8 +288,14 @@ function applyFilters() {
 }
 
 // a search for something that lives in the game's world state ("incarnon", "baro", "sortie") leads with a row that
-// opens its card in the live panel; it shows only when that card exists right now
+// opens its page or its card in the live panel; it shows only when there's something to show right now
+const worldHint = key => () => { const t = timeline(WORLDS[key], 1); return t.length ? `${cap1(t[0].state)} now, ${t[1].state} at ${clock(t[1].start)}` : ''; };
 const LIVE_HINTS = [
+  [/\bcetus\b|\beidolons?\b/, 'cetus', 'Cetus right now', worldHint('cetus')],
+  [/\bvallis\b|\bfortuna\b/, 'vallis', 'Orb Vallis right now', worldHint('vallis')],
+  [/\bcambion\b|\bnecralisk\b/, 'cambion', 'Cambion Drift right now', worldHint('cambion')],
+  [/\bduviri\b/, 'duviri', 'Duviri right now', worldHint('duviri')],
+  [/\bzariman\b/, 'zariman', 'Zariman right now', worldHint('zariman')],
   [/\b(incarnons?|circuit|genesis)\b/, 'circuit', 'This week in the Circuit', () => ((ws?.duviriCycle?.choices || []).find(c => c.category === 'hard')?.choices || []).join(', ')],
   [/\bbaro\b|\bki ?teer\b|\bvoid trader\b/, 'baro', 'Baro Ki’Teer', () => { const b = ws?.voidTrader; return !b ? '' : new Date(b.activation) <= Date.now() ? `At ${b.location}, leaves in ${left(b.expiry)}` : `Arrives in ${left(b.activation)}`; }],
   [/\bsorties?\b/, 'sortie', 'Today’s Sortie', () => ws?.sortie?.boss || ''],
@@ -305,11 +311,11 @@ function updateLiveHint() {
   let el = $('#live-hint');
   if (!el) { el = document.createElement('div'); el.id = 'live-hint'; $('#rows').before(el); }
   const q = norm(state.q || '');
-  const hit = q && LIVE_HINTS.find(([re, sec]) => re.test(q) && $(`#live [data-sec="${sec}"]`));
+  const hit = q && LIVE_HINTS.find(([re, sec]) => re.test(q) && (ws && WORLDS[sec] || $(`#live [data-sec="${sec}"]`)));
   if (!hit) { el.innerHTML = ''; return; }
   const [, sec, title, sub] = hit;
   const detail = sub();
-  el.innerHTML = `<a class="live-hint" href="#/live?s=${sec}">${icon('bolt')}<span><b>${esc(title)}</b>${detail ? `<small>${esc(detail)}</small>` : ''}</span>${icon('next')}</a>`;
+  el.innerHTML = `<a class="live-hint" href="#/live${LIVE_PAGES.has(sec) ? '/' : '?s='}${sec}">${icon('bolt')}<span><b>${esc(title)}</b>${detail ? `<small>${esc(detail)}</small>` : ''}</span>${icon('next')}</a>`;
 }
 
 function clearFilters() {
@@ -1100,7 +1106,7 @@ function uniqueInvasions(list) {
 function fisRow(f) {
   const kind = f.isHard ? 'Steel Path' : f.isStorm ? 'Void Storm' : '';
   const soon = new Date(f.expiry) - Date.now() < 10 * 60 * 1000;
-  return { tag: f.tier, tier: f.tier, name: fisMission(f), sub: [fisWhere(f), kind].filter(Boolean).join(' · '), score: cd(f.expiry), cls: soon ? 'soon' : '' };
+  return { tag: f.tier, tier: f.tier, name: fisMission(f), sub: [fisWhere(f), kind].filter(Boolean).join(' · '), score: flapCd(f.expiry), cls: soon ? 'soon' : '' };
 }
 
 // wishlist parts whose relics have a fissure of their tier open right now
@@ -1208,7 +1214,8 @@ function renderWishlist() {
 // ---------- routing ----------
 // Live now, Farm now, Wishlist and Clan fill the page; items and locations open beside the list (on phones, instead of it)
 const FULL = new Set(['live', 'farm', 'wishlist', 'clan']);
-const listShown = () => !state.current || (!phone() && !FULL.has(state.current));
+const fullPage = k => FULL.has(k) || /^live:/.test(k || '');
+const listShown = () => !state.current || (!phone() && !fullPage(state.current));
 // where each visited page was scrolled to, so going back returns to the same spot
 const places = new Map();
 let placeKey = null, lastHash = null;
@@ -1227,21 +1234,22 @@ function route() {
   const item = (m = h.match(/^#\/i\/([^?]+)/)) && state.byId.get(decodeURIComponent(m[1]));
   const part = item && (h.match(/[?&]part=([^&]+)/) || [])[1];
   const loc = (m = h.match(/^#\/loc\/(.+)$/)) && decodeURIComponent(m[1]);
-  const live = /^#\/live(\?|$)/.test(h);
+  const topic = (m = h.match(/^#\/live\/(\w+)/)) && LIVE_PAGES.has(m[1]) && m[1];
+  const live = !topic && /^#\/live([?/]|$)/.test(h);
   const farm = h === '#/farm';
   const wishes = /^#\/wishlist(\?|$)/.test(h) || /^#\/clan\?(.*&)?w=/.test(h); // older shared wishlists are #/clan?w=…
   const clan = !wishes && /^#\/clan(\?|$)/.test(h);
-  const page = item || loc || farm || wishes || clan;
+  const page = item || loc || topic || farm || wishes || clan;
   // the item page this one was opened from, so a location page can lead back to it
   const prevItem = state.current && state.byId.get(state.current);
-  state.current = item ? item.id : loc ? 'loc:' + loc : live ? 'live' : farm ? 'farm' : wishes ? 'wishlist' : clan ? 'clan' : null;
+  state.current = item ? item.id : loc ? 'loc:' + loc : topic ? 'live:' + topic : live ? 'live' : farm ? 'farm' : wishes ? 'wishlist' : clan ? 'clan' : null;
   document.body.classList.toggle('item', !!page);
-  document.body.classList.toggle('full', FULL.has(state.current));
+  document.body.classList.toggle('full', fullPage(state.current));
   document.body.classList.toggle('live', live);
-  document.body.classList.toggle('narrow', !!(wishes || clan));
+  document.body.classList.toggle('narrow', !!(wishes || clan || topic));
   // the menu always marks a section; an item or location belongs to Items
-  const section = FULL.has(state.current) ? `#/${state.current}` : '#/';
-  document.querySelectorAll('.nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') !== section ? 'false' : item || loc ? 'true' : 'page'));
+  const section = topic ? '#/live' : FULL.has(state.current) ? `#/${state.current}` : '#/';
+  document.querySelectorAll('.nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') !== section ? 'false' : item || loc || topic ? 'true' : 'page'));
   document.querySelectorAll('.row[aria-current]').forEach(r => r.removeAttribute('aria-current'));
   if (item) document.querySelector(`.row[data-id="${CSS.escape(item.id)}"]`)?.setAttribute('aria-current', 'true');
   if (loc) document.querySelector(`.row[href="#/loc/${CSS.escape(loc)}"]`)?.setAttribute('aria-current', 'true');
@@ -1258,6 +1266,7 @@ function route() {
     }
   }
   else if (loc) done = renderLocation(loc, state.view, prevItem || null);
+  else if (topic) done = renderLivePage(topic, state.view);
   else if (farm) done = renderFarm(state.view);
   else if (wishes) renderWishlist();
   else if (clan) done = renderClan(state.view);
@@ -1304,6 +1313,174 @@ function syncSearchURL() {
   if (location.hash !== want && !(want === '#/' && !location.hash)) { history.replaceState(history.state, '', want); lastHash = want; }
 }
 
+// ---------- live pages: one page per world or activity (#/live/duviri) — what's on, what's next, what it's good for ----------
+// Cycle lengths, mood order and what each state changes: Warframe Wiki, checked December 2026.
+// Earth's forest missions have shared Cetus's clock since Update 38.5; the feed's own Earth timer still runs the old 4 hours, so it isn't used.
+const names = xs => andList(xs.map(nameLink));
+const WORLDS = {
+  cetus: { name: 'Cetus', place: 'Plains of Eidolon, Earth', feed: 'cetusCycle', order: { day: 100, night: 50 },
+    does: {
+      day: () => ['Grineer patrol the Plains, and the Eidolons stay away', 'Day fish: Mawfish, Khut-Khut, Yogwun and Tralok', 'Sunlight plants: Threshcone, Dragonlily and Jadeleaf'],
+      night: () => ['Eidolons rise: Teralyst, Gantulyst and Hydrolyst', 'Night fish: Norg, Cuthol and Glappid', 'Moonlight plants, and Vasca Kavats'],
+    },
+    note: 'Earth’s forest missions run on this same clock.', drops: /^Earth\/Cetus|^Eidolon (?!.*Capture)/ },
+  vallis: { name: 'Orb Vallis', place: 'Fortuna, Venus', feed: 'vallisCycle', order: { warm: 20 / 3, cold: 20 },
+    does: {
+      warm: () => ['Warm fish: Eye-Eye, Echowinder, Longwinder, Brickie and Kriller'],
+      cold: () => ['Cold fish: Tink, Sapcaddy, Recaster and the rare Tromyzon'],
+    },
+    note: 'The temperature also decides which animals you can track. Scrubber, Mirewinder, Charamote and Synathid swim in both.', drops: /^Venus\/Orb Vallis|^Orb Vallis -|^Exploiter Orb$|^Profit-Taker$/ },
+  cambion: { name: 'Cambion Drift', place: 'Necralisk, Deimos', feed: 'cambionCycle', order: { fass: 100, vome: 50 },
+    does: {
+      fass: () => ['More Infested about. Blue Vome Residue speeds you up and heals you', 'Fish: Cryptosuctus and Ostimyr', 'Rare animals: Panzer Vulpaphyla, Pharaoh Predasite, Viscid Avichaea and Vaporous Undazoa'],
+      vome: () => ['Fewer Infested about. Red Fass Residue slows you a little', 'Fish: Lobotriscid, Glutinox, Aquapulmo and Myxostomata', 'Rare animals: Crescent Vulpaphyla, Medjay Predasite, Sporule Avichaea and Howler Undazoa'],
+    },
+    note: 'Fass runs while it’s day on the Plains of Eidolon, Vome while it’s night. The residue an Isolation Vault asks for also depends on which is up.', drops: /^Deimos\/Cambion Drift|^Necramech/ },
+  duviri: { name: 'Duviri', place: 'The mood of the Duviri Paradox', feed: 'duviriCycle', order: { joy: 120, anger: 120, envy: 120, sorrow: 120, fear: 120 },
+    does: {
+      joy: () => ['Enemies carry Void damage', 'Open: Archarbor and the Amphitheater'],
+      anger: () => ['Enemies carry Heat damage', 'Open: Kullervo’s Hold and the Amphitheater'],
+      envy: () => ['Enemies carry Toxin damage', 'Open: Archarbor and the Amphitheater'],
+      sorrow: () => ['Enemies carry Cold damage', 'Open: Kullervo’s Hold and Archarbor'],
+      fear: () => ['Enemies carry Electricity damage', 'Open: Kullervo’s Hold and the Amphitheater'],
+    },
+    noteHTML: () => `Kullervo and his ${nameLink('Kullervo’s Bane')} are only there in Anger, Sorrow and Fear. Looking for Incarnons? See <a href="#/live/circuit">the Circuit</a>.`, drops: /^Duviri (?!Circuit)|^Kullervo's Hold$/ },
+  zariman: { name: 'Zariman', place: 'Zariman Ten Zero', feed: 'zarimanCycle', order: { corpus: 150, grineer: 150 },
+    does: {
+      corpus: () => ['Missions and bounties pit you against the Corpus'],
+      grineer: () => ['Missions and bounties pit you against the Grineer'],
+    },
+    note: 'All Zariman missions share one faction, picked again every 2h 30m. The times above assume the two take turns.', drops: /^Zariman/ },
+};
+// weekly rotations, in order. What comes next is only shown while this week's choices match a week here exactly
+const FRAME_WEEKS = ['Excalibur, Trinity, Ember', 'Loki, Mag, Rhino', 'Ash, Frost, Nyx', 'Saryn, Vauban, Nova', 'Nekros, Valkyr, Oberon', 'Hydroid, Mirage, Limbo', 'Mesa, Chroma, Atlas', 'Ivara, Inaros, Titania', 'Nidus, Octavia, Harrow', 'Gara, Khora, Revenant', 'Garuda, Baruuk, Hildryn'].map(s => s.split(', '));
+const INCARNON_WEEKS = ['Braton, Lato, Skana, Paris, Kunai', 'Boar, Gammacor, Angstrum, Gorgon, Anku', 'Bo, Latron, Furis, Furax, Strun', 'Lex, Magistar, Boltor, Bronco, Ceramic Dagger', 'Torid, Dual Toxocyst, Dual Ichor, Miter, Atomos', 'Ack & Brunt, Soma, Vasto, Nami Solo, Burston', 'Zylok, Sibear, Dread, Despair, Hate', 'Dera, Sybaris, Cestra, Sicarus, Okina', 'Vectis, Stug, Ballistica, Destreza, Obex'].map(s => s.split(', '));
+const ARCHON_WEEKS = ['Archon Boreal', 'Archon Amar', 'Archon Nira'];
+const DAY = 86400e3, WEEK = 7 * DAY;
+const weeksAfter = (weeks, now, n) => {
+  const same = w => w.length === now.length && now.every(x => w.includes(x)), at = weeks.findIndex(same);
+  return at < 0 ? [] : Array.from({ length: n }, (_, k) => weeks[(at + 1 + k) % weeks.length]);
+};
+
+// what a world is now and the changes after it, worked out from when this state ends and how long each one lasts
+function timeline(w, n = 6) {
+  const c = ws?.[w.feed], states = Object.keys(w.order);
+  let i = states.indexOf(c?.state), end = +new Date(c?.expiry);
+  if (i < 0 || !end) return [];
+  const step = () => { i = (i + 1) % states.length; end += w.order[states[i]] * 60000; };
+  while (end <= Date.now()) step();
+  const out = [{ state: states[i], end }];
+  for (let k = 0; k < n; k++) { const start = end; step(); out.push({ state: states[i], start, end }); }
+  return out;
+}
+const clock = t => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const dayName = t => (new Date(t).toDateString() === new Date().toDateString() ? 'Today' : new Date(t).toDateString() === new Date(Date.now() + DAY).toDateString() ? 'Tomorrow' : new Date(t).toLocaleDateString(undefined, t - Date.now() < 6 * DAY ? { weekday: 'long' } : { day: 'numeric', month: 'short' }));
+const spell = min => { const m = Math.floor(min), s = Math.round((min - m) * 60), h = Math.floor(m / 60); return [h && `${h}h`, m % 60 && `${m % 60}m`, s && `${s}s`].filter(Boolean).join(' '); };
+// the departures board: when (your time), what, and how long until then
+const departures = (rows, small = 'your local time') => `<div class="card"><h2>What’s next <small>${small}</small></h2><ol class="hiscore departures">
+  ${rows.map(r => `<li${r.weekly ? ' class="weekly"' : ''}><span class="dep-at">${r.weekly ? esc(dayName(r.at)) : `${esc(clock(r.at))}<small>${esc(dayName(r.at))}</small>`}</span><span class="hs-name">${r.name}${r.sub ? `<small>${r.sub}</small>` : ''}</span><span class="hs-score">${flapCd(new Date(r.at).toISOString())}</span></li>`).join('')}</ol></div>`;
+const facts = (title, xs) => `<div class="card"><h2>${title}</h2><ul class="facts-list">${xs.filter(Boolean).map(x => `<li>${x}</li>`).join('')}</ul></div>`;
+// "Earth/Cetus (Level 10 - 30 Cetus Bounty)" → "Cetus Bounty, level 10–30"
+function dropLabel(n) {
+  const m = n.match(/\(Level\s+(\d+) - (\d+) (.+)\)$/);
+  if (!m) return n.replace(/^[^/]+\//, '');
+  return `${m[3].replace('PROFIT-TAKER - PHASE', 'Profit-Taker, phase')}, level ${m[1] === m[2] ? m[1] : `${m[1]}–${m[2]}`}`;
+}
+function dropsCard(re) {
+  const level = l => +(l.n.match(/Level\s+(\d+)/) || [])[1] || 999;
+  const rows = state.locs.filter(l => re.test(l.n)).sort((a, b) => level(a) - level(b) || a.n.localeCompare(b.n)).map(l => `<li><span class="loc"><a href="#/loc/${esc(l.id)}">${esc(dropLabel(l.n))}</a></span></li>`);
+  if (!rows.length) return '';
+  const list = xs => `<ul class="drops flat">${xs.join('')}</ul>`;
+  return `<div class="card"><h2>What you can get <small>drops and their odds</small></h2>${list(rows.slice(0, 8))}${rows.length > 8 ? `<details class="more-list"><summary>${rows.length - 8} more ${rows.length === 9 ? 'place' : 'places'}</summary>${list(rows.slice(8))}</details>` : ''}</div>`;
+}
+// the same card the live panel shows, without its link to this page
+function cardFrom(sec, title) {
+  const c = $(`#live [data-sec="${sec}"]`)?.cloneNode(true);
+  if (!c) return '';
+  c.querySelector('.card-more')?.remove();
+  if (title && c.querySelector('h2')) c.querySelector('h2').textContent = title;
+  return `<div class="card">${c.innerHTML}</div>`;
+}
+
+// each activity: { name, sub, until, left (word after the timer), next (one line), cards }
+const ACTIVITIES = {
+  baro: () => {
+    const b = ws.voidTrader; if (!b) return null;
+    const here = new Date(b.activation) <= Date.now() && new Date(b.expiry) > Date.now(), first = +new Date(b.activation);
+    return { name: 'Baro Ki’Teer', sub: esc(b.location), until: here ? b.expiry : b.activation, left: here ? 'until he leaves' : 'until he arrives',
+      cards: [cardFrom('baro', here ? 'His stock' : 'This visit'), departures([0, 1, 2, 3].slice(here ? 1 : 0).slice(0, 3).map(k => ({ at: first + k * 2 * WEEK, name: 'Baro arrives', sub: k ? 'If he keeps to every two weeks' : esc(b.location) }))),
+        facts('How it works', ['He visits a relay every two weeks and stays 48 hours.', 'He takes ducats and credits. You get ducats by trading in Prime parts at the ducat kiosk in any relay.', '<a href="#/farm">Farm now</a> can rank relics by ducats.'])] };
+  },
+  alerts: () => ({ name: 'Alerts', sub: 'Limited-time missions with a set reward', cards: [cardFrom('alerts', 'Running now') || '<div class="card"><p style="margin:0">No alerts running right now.</p></div>', facts('What’s next', ['The game data only lists alerts once they’ve started, so upcoming ones can’t be shown.'])] }),
+  arbitration: () => { const a = ws.arbitration; const on = !!$('#live [data-sec="arbitration"]');
+    return { name: 'Arbitration', sub: 'One endless mission, changing every hour', until: on ? a.expiry : null, left: 'left',
+      cards: [cardFrom('arbitration', 'This hour') || '<div class="card"><p style="margin:0">The game data doesn’t have the current Arbitration right now.</p></div>', facts('How it works', ['Unlocked by a task in the Eris Junction on Pluto. Needs a rank 30 Warframe.', `Each finished rotation gives ${nameLink('Vitus Essence')}, spent at the Arbiters of Hexis in any relay.`]), dropsCard(/^Arbitrations$/)] }; },
+  sortie: () => {
+    const s = ws.sortie; if (!s?.variants?.length) return null;
+    const lv = ['50–60', '65–80', '80–100'];
+    return { name: 'Sortie', sub: esc(s.boss), until: s.expiry, left: 'left',
+      cards: [`<div class="card"><h2>Today’s missions</h2><ul class="list">${s.variants.map((v, i) => `<li><b>${esc(v.missionType)}</b> <span class="node">${esc(v.node)}${lv[i] ? ` · level ${lv[i]}` : ''}</span><div class="sub">${esc(v.modifier)}</div>${v.modifierDescription ? `<div class="sub muted">${esc(v.modifierDescription)}</div>` : ''}</li>`).join('')}</ul></div>`,
+        departures([{ at: s.expiry, name: 'New Sortie', sub: 'Every day at this time' }]),
+        facts('How it works', ['Three missions in order. Finish all three for one random reward a day.', 'Unlocked by The War Within, at Mastery Rank 5. Needs a rank 30 Warframe.']), dropsCard(/^Sorties$/)] };
+  },
+  archon: () => {
+    const a = ws.archonHunt, now = archonOf(a?.boss); if (!now) return null;
+    const next = weeksAfter(ARCHON_WEEKS.map(x => [x]), [a.boss], 3);
+    return { name: 'Archon Hunt', sub: `${esc(a.boss)} · ${esc(now.shard)} shard`, until: a.expiry, left: 'left',
+      cards: [cardFrom('archon', 'This week’s missions'), next.length ? departures(next.map(([boss], k) => ({ at: +new Date(a.expiry) + k * WEEK, weekly: true, name: `${esc(ARCHONS[boss])} shard`, sub: esc(boss) })), 'a new Archon each week') : '',
+        facts('How it works', ['Three missions at levels 130 to 150, ending with the Archon, who always drops a shard.', 'A shard has a 20% chance to be Tauforged. Each normal one adds 20% to your next, counted per colour, until you get one.', 'Unlocked by Veilbreaker. Needs a rank 30 Warframe.'])] };
+  },
+  circuit: () => {
+    const ch = ws.duviriCycle?.choices || [], pick = k => ch.find(c => c.category === k)?.choices || [];
+    if (!ch.length) return null;
+    const hard = weeksAfter(INCARNON_WEEKS, pick('hard'), 4), frames = weeksAfter(FRAME_WEEKS, pick('normal'), 4), at = ws.archonHunt?.expiry;
+    const rows = at ? [0, 1, 2, 3].map(k => ({ at: +new Date(at) + k * WEEK, weekly: true, name: hard[k] ? names(hard[k]) : names(frames[k] || []), sub: hard[k] && frames[k] ? `Normal: ${names(frames[k])}` : '' })).filter(r => r.name) : [];
+    return { name: 'The Circuit', sub: 'Incarnon Genesis and Warframe parts', until: at, left: 'left this week',
+      cards: [cardFrom('circuit', 'This week'), rows.length ? departures(rows, 'Steel Path Incarnons, then Warframes') : '',
+        facts('How it works', ['Steel Path: pick two of the five Incarnon Genesis adapters each week. The first comes at tier 5, the second at tier 10.', 'Normal: pick one Warframe. Its parts come at tiers 2, 5 and 8, and the main blueprint at tier 10.', 'Each tier pays out once a week. New choices arrive on Monday (00:00 UTC).']), dropsCard(/^Duviri\/|^Duviri Circuit$/)] };
+  },
+  steel: () => {
+    const s = ws.steelPath; if (!s?.currentReward) return null;
+    const rot = s.rotation || [], k = rot.findIndex(r => r.name === s.currentReward.name), end = +new Date(s.expiry);
+    const next = k < 0 ? [] : rot.slice(1).map((_, i) => ({ at: end + 1000 + i * WEEK, weekly: true, name: nameLink(rot[(k + 1 + i) % rot.length].name), sub: `${rot[(k + 1 + i) % rot.length].cost} Steel Essence` }));
+    return { name: 'Steel Path honors', sub: 'Teshin’s weekly offer, in any relay', until: s.expiry, left: 'left',
+      cards: [`<div class="card"><h2>This week</h2><p style="margin:0"><b>${nameLink(s.currentReward.name)}</b> for ${s.currentReward.cost} Steel Essence.</p></div>`, next.length ? departures(next, 'one offer a week') : '',
+        s.evergreens?.length ? `<div class="card"><h2>Always available</h2><ul class="drops flat">${s.evergreens.map(e => `<li><span class="loc">${nameLink(e.name)}</span><span class="ch"><b>${fmt(e.cost)}</b> essence</span></li>`).join('')}</ul></div>` : '',
+        facts('Earning Steel Essence', ['Steel Path Incursions: 6 missions a day, 5 each.', 'Acolytes in Steel Path missions: 2 each.', 'Clearing a whole planet on the Steel Path: 25.', 'Opening a relic in a Steel Path fissure: 1.'])] };
+  },
+};
+const LIVE_PAGES = new Set([...Object.keys(WORLDS), ...Object.keys(ACTIVITIES)]);
+
+function worldPage(key) {
+  const w = WORLDS[key], t = timeline(w);
+  if (!t.length) return null;
+  const [now, next] = t, seen = [...new Set(t.map(x => x.state))];
+  return { name: w.name, sub: w.place, big: now.state, until: new Date(now.end).toISOString(), left: 'left', next: `Then ${next.state} at ${clock(next.start)}`,
+    cards: [departures(t.slice(1).map(x => ({ at: x.start, name: `<span class="cap">${x.state}</span>`, sub: `Lasts ${spell(w.order[x.state])}` }))),
+      `<div class="card"><h2>What changes</h2><ul class="list states">${seen.map(s => `<li><b class="cap">${s}</b>${s === now.state ? ' <span class="badge avail">Now</span>' : ''}${w.does[s]().map(x => `<div class="sub">${x}</div>`).join('')}</li>`).join('')}</ul><p class="note">${w.noteHTML ? w.noteHTML() : w.note}</p></div>`,
+      dropsCard(w.drops)] };
+}
+const liveCrumbs = name => `<div class="crumbs"><nav class="trail" aria-label="You are here"><a href="#/live">Live now</a><span aria-hidden="true">/</span><b>${name}</b></nav><a class="detail-close" href="#/live">${icon('back')} Live now</a></div>`;
+async function renderLivePage(key, view, quiet = false) {
+  if (!ws) { showDetail(`${liveCrumbs('Loading…')}<div class="card"><p class="muted" style="margin:0">Loading live game data…</p></div>`, 'Framedex'); await liveReady; }
+  if (view !== state.view) return;
+  const p = ws && (WORLDS[key] ? worldPage(key) : ACTIVITIES[key]());
+  const html = p ? `${liveCrumbs(p.name)}<div class="card marquee live-head" style="--hue:var(--cyan)"><h2>${p.name}</h2><div class="sub">${p.sub}</div>
+    ${p.until ? `<div class="head-now">${p.big ? `<b class="cap">${p.big}</b>` : ''}${flapCd(p.until)}<span>${p.left}</span></div>` : ''}${p.next ? `<div class="sub">${p.next}</div>` : ''}</div>
+    ${wsStale() ? `<p class="stale-note">Game data from ${ago(wsAge())}, still checking for newer.</p>` : ''}${p.cards.join('')}
+    <p class="note">Game facts from the <a href="https://wiki.warframe.com">Warframe Wiki</a>.</p>`
+    : `${liveCrumbs('Not available')}<div class="card"><p style="margin:0">The live game data doesn’t have this right now. It’s checked again every 5 minutes.</p></div>`;
+  // the 5-minute refresh swaps the content without moving the page, closing folds or replaying anything
+  if (quiet) {
+    const el = $('#detail'), open = [...el.querySelectorAll('details')].map(d => d.open), at = [...el.querySelectorAll('a, summary')].indexOf(document.activeElement);
+    el.innerHTML = html; el.querySelectorAll('details').forEach((d, i) => { d.open = !!open[i]; });
+    if (at >= 0) el.querySelectorAll('a, summary')[at]?.focus({ preventScroll: true });
+    return;
+  }
+  showDetail(html, `${p ? p.name : 'Live now'} · Framedex`);
+  rollIn($('#detail'));
+}
+
 // ---------- live world state ----------
 let liveResolve; const liveReady = new Promise(r => (liveResolve = r));
 function liveSkeleton() {
@@ -1343,6 +1520,33 @@ const cdText = (exp, prefix) => {
 // a whole platinum price in a column that also has decimals ("6p" under "6.1p") is marked, so CSS can keep their digits lined up
 const price = s => `<span class="${/\.\d+p$/.test(s) ? 'dec' : /\dp$/.test(s) ? 'int' : ''}">${esc(s)}</span>`;
 const cd = (exp, prefix = '') => `<span class="cd" data-exp="${esc(exp)}" data-prefix="${esc(prefix)}">${esc(cdText(exp, prefix))}</span>`;
+// split-flap timers, like a departures board: on the strip and the fissure board, where times stand on their own.
+// Minutes and seconds keep two digits after a larger unit ("1h 05m"), so the tiles stay put. Screen readers get the plain text.
+const FLAP_TIME = /^(\d+)([dhms])(?: (\d+)([dhms]))?$/;
+function flapHTML(t) {
+  const m = t.match(FLAP_TIME);
+  if (!m) return esc(t);
+  const tiles = n => [...n].map(d => `<span class="flap" data-d="${d}">${d}</span>`).join('');
+  return `<span class="sr-only">${t}</span><span class="flaps" aria-hidden="true">${tiles(m[1])}<span class="u">${m[2]}</span>${m[3] ? `${tiles(m[3].padStart(2, '0'))}<span class="u">${m[4]}</span>` : ''}</span>`;
+}
+const flapCd = exp => { const t = cdText(exp, ''); return `<span class="cd flapped" data-exp="${esc(exp)}" data-prefix="" data-t="${esc(t)}">${flapHTML(t)}</span>`; };
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+// turn one tile from its old digit to the one it now shows: the old top half falls, the new bottom half lands
+function flip(tile, from, delay = 0) {
+  if (calm.matches || document.hidden || !tile.offsetParent) return;
+  tile.style.setProperty('--wait', `${delay}ms`);
+  tile.insertAdjacentHTML('beforeend', `<span class="fx old-low">${from}</span><span class="fx old-top">${from}</span><span class="fx new-low">${tile.dataset.d}</span>`);
+  tile.lastElementChild.addEventListener('animationend', () => tile.querySelectorAll('.fx').forEach(e => e.remove()));
+}
+// only the digits that changed turn, counted from the right so 10m → 9m 59s lines up
+function setFlaps(el, t) {
+  if (el.dataset.t === t) return;
+  const old = [...el.querySelectorAll('.flap')].map(f => f.dataset.d).reverse();
+  el.dataset.t = t; el.innerHTML = flapHTML(t);
+  [...el.querySelectorAll('.flap')].reverse().forEach((f, i) => { if (old[i] !== f.dataset.d) flip(f, old[i] ?? '', i * 40); });
+}
+// a board that has just appeared rattles into place once
+const rollIn = root => root.querySelectorAll('.flapped').forEach((el, r) => el.querySelectorAll('.flap').forEach((f, i) => flip(f, '', Math.min(r, 10) * 45 + i * 40)));
 const nameLink = name => { const it = findByName(name); return it ? link(it.id, name) : esc(name); };
 // upstream sometimes sends raw internal names for new nodes ("TauNode156", "Convoy_defense")
 const rawNode = s => /^[A-Za-z]*Node\d+$/.test(s || '');
@@ -1396,14 +1600,14 @@ function jumpToLive(sec) {
 // the fissure board's scores tally in when it first appears (or you switch its type); the 5-minute refresh just updates it
 let liveShown = false;
 function renderLive(animate = !liveShown) {
+  const first = !liveShown;
   liveShown = true;
   if (!ws) return;
   const now = Date.now();
   const baro = ws.voidTrader;
   const baroHere = baro && new Date(baro.activation) <= now && new Date(baro.expiry) > now;
   const cyc = [
-    ['Cetus', ws.cetusCycle], ['Orb Vallis', ws.vallisCycle], ['Cambion Drift', ws.cambionCycle], ['Duviri', ws.duviriCycle],
-    ['Zariman', ws.zarimanCycle], ['Earth', ws.earthCycle],
+    ...Object.entries(WORLDS).map(([key, w]) => [w.name, ws[w.feed], key]),
   ].filter(c => c[1]);
   // alerts still running, and the Arbitration when the feed has a real one (it sometimes sends an expired placeholder)
   const alerts = (ws.alerts || []).filter(a => !a.expired && new Date(a.expiry) > now && a.mission);
@@ -1415,16 +1619,16 @@ function renderLive(animate = !liveShown) {
   const over = c => now - new Date(c.expiry) > 180000;
 
   // the strip: open worlds in fixed places, so each is always where you last saw it. "Day 1h 16m" is the time left of Day.
-  // Each links to its card in the live panel; everything else that's live is in the "More live" menu.
-  const cell = (sec, name, state, time, tip = '') => `<a class="world" href="#/live?s=${sec}"${tip ? ` title="${esc(tip)}"` : ''}><span class="k">${name}</span><span class="v">${state ? `<b>${esc(state)}</b> ` : ''}${time}</span></a>`;
-  const worlds = cyc.map(([n, c]) => over(c) ? cell('worlds', n, '', 'no new data')
-    : cell('worlds', n.replace(' Drift', '<span class="lbl-w"> Drift</span>'), c.state, cd(c.expiry), NEXT_STATE[c.state] ? `Then ${NEXT_STATE[c.state]}` : ''));
+  // Each opens its own page (#/live/cetus); everything else that's live is in the "More live" menu.
+  const cell = (sec, name, state, time, tip = '') => `<a class="world" href="#/live/${sec}"${tip ? ` title="${esc(tip)}"` : ''}><span class="k"><span class="n">${name}</span>${state ? ` <b>${esc(state)}</b>` : ''}</span><span class="v">${time}</span></a>`;
+  const worlds = cyc.map(([n, c, key]) => over(c) ? cell(key, n, '', 'no new data')
+    : cell(key, n.replace('Orb ', '<span class="lbl-w">Orb </span>').replace(' Drift', '<span class="lbl-w"> Drift</span>'), c.state, flapCd(c.expiry), NEXT_STATE[c.state] ? `Then ${NEXT_STATE[c.state]}` : ''));
   const here = '<span class="dot"></span>';
   $('#worlds').innerHTML = (stale ? `<span class="world tick-stale"><span class="k">Game data</span><span class="v">${ago(wsAge())}</span></span>` : '') + worlds.join('')
-    + (baroHere ? cell('baro', `${here}Baro Ki’Teer`, 'Here', cd(baro.expiry)).replace('class="world"', 'class="world baro"') : '');
+    + (baroHere ? cell('baro', `${here}Baro Ki’Teer`, 'Here', flapCd(baro.expiry)).replace('class="world"', 'class="world baro"') : '');
 
   // one row per thing: what it is, what it gives or who's in it, and the time left
-  const row = (sec, name, what, time) => `<li><a class="live-row" href="#/live?s=${sec}"><span class="k">${name}</span><b>${what}</b>${time}</a></li>`;
+  const row = (sec, name, what, time) => `<li><a class="live-row" href="#/live/${sec}"><span class="k">${name}</span><b>${what}</b>${time}</a></li>`;
   const today = [], week = [];
   if (baro) today.push(row('baro', baroHere ? `${here}Baro Ki’Teer` : 'Baro Ki’Teer', esc(baro.location), baroHere ? cd(baro.expiry) : cd(baro.activation, 'in ')));
   // an alert names what it gives, the reason to run it
@@ -1465,7 +1669,7 @@ function renderLive(animate = !liveShown) {
 
   // each card the strip or its menu can open carries data-sec, and can take focus when it's opened
   const sec = k => `data-sec="${k}" tabindex="-1"`;
-  if (cyc.length) cards.push(`<div class="card" ${sec('worlds')}><h2>Open worlds</h2><div class="cycles">${cyc.map(([n, c]) => `<div class="cycle${over(c) ? ' old' : ''}"><div class="where">${n}</div><div class="state st-${esc(c.state)}">${esc(c.state)}</div><div class="left">${cd(c.expiry, NEXT_STATE[c.state] ? `${NEXT_STATE[c.state]} in ` : 'changes in ')}</div></div>`).join('')}</div></div>`);
+  if (cyc.length) cards.push(`<div class="card" ${sec('worlds')}><h2>Open worlds</h2><div class="cycles">${cyc.map(([n, c, key]) => `<a class="cycle${over(c) ? ' old' : ''}" href="#/live/${key}"><div class="where">${n}</div><div class="state st-${esc(c.state)}">${esc(c.state)}</div><div class="left">${cd(c.expiry, NEXT_STATE[c.state] ? `${NEXT_STATE[c.state]} in ` : 'changes in ')}</div></a>`).join('')}</div></div>`);
 
   // the Circuit's weekly choices: Warframes in the normal Circuit, Incarnon Genesis weapons in the Steel Path one
   const pillFor = c => { const it = findByName(c); return it ? `<a class="pill" href="#/i/${esc(it.id)}">${esc(c)}</a>` : `<span class="pill">${esc(c)}</span>`; };
@@ -1537,7 +1741,12 @@ function renderLive(animate = !liveShown) {
     <p style="margin:0">${nameLink(deal.item)} for <b>${fmt(deal.salePrice)} platinum</b> <span class="muted">(${deal.discount}% off ${fmt(deal.originalPrice)})</span>${deal.total ? ` · ${deal.sold >= deal.total ? 'sold out' : `${fmt(deal.total - deal.sold)} of ${fmt(deal.total)} left`}` : ''}</p></div>`);
 
   $('#live').innerHTML = `${title}<div class="live-cards">${cards.join('')}</div>`;
+  // cards with a page of their own link to it
+  $('#live').querySelectorAll('[data-sec]').forEach(el => { if (LIVE_PAGES.has(el.dataset.sec)) el.insertAdjacentHTML('beforeend', `<p class="note card-more"><a href="#/live/${el.dataset.sec}">What’s next and how it works ${icon('next')}</a></p>`); });
+  if (/^live:/.test(state.current || '') && !first) renderLivePage(state.current.slice(5), state.view, true);
   $('#fiss-seg')?.addEventListener('click', e => { const m = e.target.closest('button')?.dataset.mode; if (m) { fissMode = m; renderLive(true); } });
+  if (first) rollIn($('#worlds'));
+  if (animate) rollIn($('#live .hiscore') || $('#live'));
   // a strip item clicked before the game data arrived: open its card now
   if (liveJump) jumpToLive(liveJump);
   // a search typed before the game data arrived gets its live row now
@@ -1548,11 +1757,15 @@ function tickCountdowns() {
   let ended = false;
   document.querySelectorAll('.cd[data-exp]').forEach(el => {
     if (left(el.dataset.exp) === 'ended') ended = true;
-    el.textContent = cdText(el.dataset.exp, el.dataset.prefix);
+    const t = cdText(el.dataset.exp, el.dataset.prefix);
+    if (el.classList.contains('flapped')) setFlaps(el, t); else el.textContent = t;
     // board rows turn pink in their last ten minutes, as the clock runs
     const sc = el.closest('.hs-score');
     if (sc) sc.classList.toggle('soon', new Date(el.dataset.exp) - Date.now() < 10 * 60 * 1000);
   });
+  // a world's page works out the next state itself, so it moves on the moment the clock runs out
+  const key = /^live:/.test(state.current || '') && state.current.slice(5);
+  if (WORLDS[key] && [...document.querySelectorAll('#detail .cd')].some(el => left(el.dataset.exp) === 'ended')) renderLivePage(key, state.view, true);
   // a cycle or mission just rolled over: fetch the next state instead of showing "ended" for minutes
   if (ended && Date.now() - lastFetch > 60_000) loadLive();
 }
@@ -1613,14 +1826,10 @@ function bind() {
     const typing = /input|select|textarea/i.test(document.activeElement.tagName);
     if (e.key === '/' && !typing) { e.preventDefault(); $('#q').focus(); $('#q').select(); }
     // Esc on a page goes back to the list it came from, search included
-    if (e.key === 'Escape' && state.current && !typing) location.hash = listHref();
+    if (e.key === 'Escape' && state.current && !typing) location.hash = /^live:/.test(state.current) ? '#/live' : listHref();
   });
   $('#ticker').addEventListener('click', e => {
-    const a = e.target.closest('a');
-    if (!a) return;
-    openMenu(false);
-    // clicking the item whose card is already open re-opens it (the link alone wouldn't change the address)
-    if (location.hash === a.getAttribute('href') && a.hash.includes('?s=')) { e.preventDefault(); jumpToLive(a.hash.split('=')[1]); }
+    if (e.target.closest('a')) openMenu(false);
   });
   for (const [id, key] of [['#f-prime', 'prime'], ['#f-unvaulted', 'unvaulted'], ['#f-tradable', 'tradable']]) {
     $(id).addEventListener('change', e => { state[key] = e.target.checked; applyFilters(); });
@@ -1670,7 +1879,7 @@ function bind() {
 bind();
 skeletonRows();
 liveSkeleton();
-loadLive().then(() => { if (state.items.length && state.current && state.current !== 'live' && !state.current.startsWith('loc:')) route(); });
+loadLive().then(() => { if (state.items.length && state.current && state.current !== 'live' && !/^(loc|live):/.test(state.current)) route(); });
 setInterval(tickCountdowns, 1000);
 setInterval(loadLive, 5 * 60 * 1000);
 try {

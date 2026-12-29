@@ -8,7 +8,7 @@ Framedex is the Planarcadia clan's quick-lookup catalogue for Warframe. The arca
 - for relics, the average platinum per opening at Intact and Radiant;
 - for missions and enemies, everything they drop.
 
-A Farm now page matches open Void Fissures to the unvaulted relics worth opening, and Live now shows what's happening in the game. The menu (Items, Live now, Farm now, Wishlist, Clan) is at the top on a computer and along the bottom on a phone.
+A Farm now page matches open Void Fissures to the unvaulted relics worth opening, and Live now shows what's happening in the game. Each open world and activity (Duviri, Baro, the Sortie and so on) also has its own page with what's on, what comes next and when, and what you can get there. The menu (Items, Live now, Farm now, Wishlist, Clan) is at the top on a computer and along the bottom on a phone.
 
 ## Run it locally
 
