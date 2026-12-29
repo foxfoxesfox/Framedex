@@ -1,0 +1,295 @@
+// Slash commands, their autocomplete, and the buttons under the bot's messages.
+import { CHANNELS, OFFICER_ROLES, PING_ROLES, SITE, WISH_HOURS, WISH_MAX } from '../config.js';
+import {
+  baroHere, byId, farm, findByName, fisMission, fisWhere, fmt, howToGet, isFounders, isOwnBlueprint, itemURL, link, liveSources, loadWorld,
+  norm, openCount, openFissures, openFor, partOf, plat, priceDay, pricedBySlug, prices, rankedRelics, relicTier, relicValue, search, searchPriced, setVsParts,
+  sortDrops, status, topReward, wsStale,
+} from './framedex.js';
+import { EPHEMERAL, escMd, fit, getSetup, rest, ts } from './discord.js';
+
+const IMG = 'https://cdn.warframestat.us/img/';
+const COLOR = { warframe: 0xff3d8b, primary: 0xffd23f, secondary: 0xff9f43, melee: 0x2de2e6, archwing: 0xb78cff, companion: 0x8be04e, mod: 0x2de2e6, arcane: 0xb78cff, relic: 0xffd23f, resource: 0xc9c0ea };
+export const TIER_COLOR = { Lith: 0x8be04e, Meso: 0x2de2e6, Neo: 0xff3d8b, Axi: 0xffd23f, Requiem: 0xb78cff, Omnia: 0xf4f0ff };
+export const VIOLET = 0xb78cff, YELLOW = 0xffd23f;
+
+const TEXT = 3, INT = 4, SUB = 1;
+const text = (name, description, more) => ({ type: TEXT, name, description, required: true, ...more });
+export const COMMANDS = [
+  { name: 'item', description: 'How to get an item, its best sources and its price', options: [text('name', 'Warframe, weapon, mod, arcane, relic or resource', { autocomplete: true })] },
+  { name: 'relic', description: 'What a relic holds, what it’s worth and where to open it', options: [text('name', 'For example: Axi A21', { autocomplete: true })] },
+  { name: 'farm', description: 'The best relics to open right now' },
+  { name: 'price', description: 'Daily average price of a Prime set or part', options: [text('name', 'For example: Rhino Prime Chassis', { autocomplete: true })] },
+  { name: 'baro', description: 'When Baro Ki’Teer is here, and what he’s selling' },
+  { name: 'lfg', description: 'Look for a squad', options: [text('mission', 'What you want to run', { max_length: 100 }), { type: INT, name: 'slots', description: 'How many people you need (3 if left out)', min_value: 1, max_value: 3 }] },
+  { name: 'wish', description: 'Get pinged when a fissure opens for a relic you want to open', options: [
+    { type: SUB, name: 'add', description: 'Add a relic to your list', options: [text('relic', 'For example: Axi A21', { autocomplete: true })] },
+    { type: SUB, name: 'remove', description: 'Take a relic off your list', options: [text('relic', 'A relic on your list', { autocomplete: true })] },
+    { type: SUB, name: 'list', description: 'Show your list' },
+  ] },
+  { name: 'roles', description: 'Officers: post the buttons people use to pick their pings' },
+].map(c => ({ type: 1, ...c }));
+
+// a private text reply; <> around its links stops Discord adding previews
+const whisper = content => ({ content: content.replace(/\]\((https[^)\s]+)\)/g, '](<$1>)'), flags: EPHEMERAL });
+const day = priceDay ? new Date(priceDay + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+const priceNote = { text: `≈ warframe.market daily averages${day ? `, ${day}` : ''}` };
+const marketLink = it => (it.m ? `[warframe.market](https://warframe.market/items/${it.m})` : '');
+// live data is a bonus for lookups: without it the answer still comes, just without what's open now
+const world = () => loadWorld().catch(() => null);
+const notFound = what => whisper(`Nothing matches “${escMd(what)}”. Check the spelling, or pick a name from the list as you type.`);
+const findItem = (value, cat) => { const it = byId.get(value); return it && (!cat || it.cat === cat) ? it : search(value, { cat, limit: 1 })[0]; };
+
+// ---------- lookups ----------
+const odds = d => (d.chR != null ? `${d.ch}% → ${d.chR}%` : d.ch != null ? `${d.ch}%` : '');
+function dropLine(d, tiers) {
+  const open = d.id && !d.vaulted && openCount(tiers, relicTier(d.l)) > 0;
+  return `${d.id ? link(d.id, d.l.replace(/ Relic$/, '')) : d.l}${odds(d) ? ` ${odds(d)}` : ''}${d.id && d.vaulted ? ' · vaulted' : open ? ' · **fissure open**' : ''}`;
+}
+// one part: its price and two best sources
+function partLine(it, p, tiers) {
+  const name = `**${p.n.startsWith(it.n + ' ') ? p.n.slice(it.n.length + 1) : p.n}**${p.qty > 1 ? ` ×${fmt(p.qty)}` : ''}`;
+  const price = prices.has(p.m) ? ` · ≈${plat(prices.get(p.m).p)}` : '';
+  const drops = p.drops?.length ? p.drops : isOwnBlueprint(it, p) ? it.bpDrops : null;
+  if (!drops?.length) return price ? name + price : '';
+  if (drops.every(d => d.id && d.vaulted)) return `${name}${price} · ${drops.length} ${drops.length === 1 ? 'relic' : 'relics'}, all vaulted`;
+  const live = sortDrops(drops, tiers).filter(d => !(d.id && d.vaulted));
+  return `${name}${price}\n${live.slice(0, 2).map(d => `– ${dropLine(d, tiers)}`).join('\n')}${live.length > 2 ? ` · +${live.length - 2} more` : ''}`;
+}
+
+function setField(it) {
+  const c = setVsParts(it), p = prices.get(it.m);
+  if (c) return { name: 'Price', value: `Set ≈${plat(c.set)} · parts ≈${plat(c.sum)} (${c.trades} ${c.trades === 1 ? 'trade' : 'trades'})\n${c.verdict}` };
+  return p ? { name: 'Price', value: `≈${plat(p.p)}` } : null;
+}
+
+// where to farm a resource, best spots first (the site ranks them)
+function farmField(f) {
+  if (!f?.planets?.length && !f?.spots?.length) return null;
+  const spots = (f.spots || []).slice(0, 3).map(s => `**${s.n}**, ${s.planet} · ${s.ds != null ? 'Dark Sector ' : ''}${s.type}${s.enemy ? ` · ${s.enemy}` : ''}${s.lo != null ? ` · level ${s.lo}–${s.hi}` : ''}${s.ds ? ` · +${s.ds}% resources` : ''}`);
+  return { name: 'Where to farm it', value: fit([...(f.planets?.length ? [`Any enemy can drop it on: ${f.planets.join(', ')}.`] : []), ...spots]) };
+}
+
+export async function item(value) {
+  const it = findItem(value);
+  if (!it) return notFound(value);
+  if (it.cat === 'relic') return relic(it.id);
+  const ws = await world(), tiers = openFissures(ws);
+  const facts = [it.t, it.mr && `MR ${it.mr}`, status(it), it.tradable && 'Tradable', liveSources(ws).get(it._name)].filter(Boolean).join(' · ');
+  const fields = [];
+  if (it.mod?.max?.length) fields.push({ name: `At max rank${it.mod.rank != null ? ` (${it.mod.rank})` : ''}`, value: fit(it.mod.max) });
+  const parts = (it.parts || []).map(p => partLine(it, p, tiers)).filter(Boolean);
+  // "Farm the relics below" and the parts' best odds need the list itself
+  if (parts.length) fields.push({ name: 'Best sources', value: fit(parts) });
+  else if (it.drops?.length) fields.push({ name: 'Best sources', value: fit(sortDrops(it.drops, tiers).slice(0, 5).map(d => dropLine(d, tiers))) });
+  const farm = farmField(it.farm);
+  if (farm) fields.push(farm);
+  // like the site: a resource you can farm doesn't need a line about a recipe nobody can point to
+  const bpKnown = it.parts?.some(p => isOwnBlueprint(it, p) && p.drops?.length) || it.bpDrops?.length || it.build?.bp;
+  const route = farm && it.parts?.length && !bpKnown ? '' : howToGet(it, ws).join(' ');
+  const price = isFounders(it) ? null : setField(it);
+  if (price) fields.push(price);
+  else if (it.tradable && it.m) fields.push({ name: 'Price', value: `Check ${marketLink(it)}. Daily averages cover Prime parts and sets.` });
+  const hasPrice = [it, ...(it.parts || [])].some(x => prices.has(x.m));
+  return { embeds: [{
+    title: it.n, url: itemURL(it.id), color: COLOR[it.cat], thumbnail: it.img && { url: IMG + encodeURIComponent(it.img) },
+    description: fit([facts, route].filter(Boolean), 2000) || undefined, fields, footer: hasPrice ? priceNote : undefined,
+  }] };
+}
+
+const fissureLine = f => `${fisMission(f)} · ${fisWhere(f)}${f.isHard ? ' · Steel Path' : ''} · closes ${ts(f.expiry)}`;
+export async function relic(value) {
+  const it = findItem(value, 'relic');
+  if (!it) return notFound(value);
+  const ws = await world(), tiers = openFissures(ws), { own, omnia } = openFor(tiers, it.tier);
+  const rows = (it.rewards || []).map(r => `${r.ch >= 20 ? 'Common' : r.ch >= 5 ? 'Uncommon' : 'Rare'} · ${link(r.id, r.n)} ${odds(r)}${prices.has(r.m) ? ` · **≈${plat(prices.get(r.m).p)}**` : ''}`);
+  const fields = [];
+  if (rows.length) fields.push({ name: 'Rewards, Intact → Radiant', value: fit(rows) });
+  if (it.rewards?.some(r => prices.has(r.m))) fields.push({ name: 'Average value per opening', value: `Intact ≈${plat(relicValue(it))} · Radiant ≈${plat(relicValue(it, 'chR'))}` });
+  const late = (a, b) => new Date(b.expiry) - new Date(a.expiry);
+  const open = [...own.sort(late), ...omnia.sort(late).map(f => ({ ...f, om: true }))];
+  if (ws) fields.push({ name: 'Open it now', value: open.length ? fit([...open.slice(0, 4).map(f => `${f.om ? 'Omnia: ' : ''}${fissureLine(f)}`), ...(open.length > 4 ? [`+${open.length - 4} more`] : [])]) : `No ${it.tier} or Omnia fissure is open.` });
+  if (!it.vaulted && it.drops?.length) fields.push({ name: 'Where it drops', value: fit(sortDrops(it.drops, tiers).slice(0, 3).map(d => dropLine(d, tiers))) });
+  return { embeds: [{
+    title: it.n, url: itemURL(it.id), color: TIER_COLOR[it.tier] || COLOR.relic, thumbnail: it.img && { url: IMG + encodeURIComponent(it.img) },
+    description: it.vaulted ? howToGet(it, ws).join(' ') : 'Unvaulted.', fields, footer: priceNote,
+  }] };
+}
+
+export async function farmNow() {
+  const ws = await world(), { rows, lead, ranked } = farm(ws);
+  const tierList = (tiers, name) => ({ name, value: fit(tiers) });
+  const best = ({ r, v }) => `${link(r.id, r.n.replace(/ Relic$/, ''))} ≈${plat(v)}, best: ${topReward(r).n}`;
+  const fields = [];
+  if (lead.length) {
+    fields.push({ name: 'Best relics right now', value: fit(lead.map(({ r, v, x }, i) => `${i + 1}. **${link(r.id, r.n)}** ≈${plat(v)}\n${x.tier === 'Omnia' ? 'Omnia fissure: ' : ''}${fissureLine(x.runIn)}`)) });
+    const open = rows.filter(x => x.best.length).map(x => `**${x.tier}** (${x.count} open) ${best(x.best[0])}`);
+    if (open.length) fields.push(tierList(open, 'Best of each open tier'));
+  } else {
+    fields.push(tierList(['Lith', 'Meso', 'Neo', 'Axi'].flatMap(tier => { const b = ranked.find(({ r }) => r.tier === tier); return b ? [`**${tier}** ${best(b)}`] : []; }), 'Best unvaulted relics by tier'));
+  }
+  const why = !ws ? 'Live game data didn’t load, so this is by value only.' : lead.length ? 'Average platinum per Intact opening.'
+    : wsStale(ws) ? `Game data is from ${ts(ws.timestamp)}, so open fissures aren’t known.` : 'No fissures are open right now.';
+  return { embeds: [{ title: 'Farm now', url: `${SITE}/#/farm`, color: VIOLET, description: why, fields, footer: priceNote }] };
+}
+
+export function price(value) {
+  const hit = pricedBySlug.get(value) || searchPriced(value, 1)[0];
+  if (!hit) {
+    const it = findItem(value);
+    if (!it) return notFound(value);
+    if (it.cat === 'relic') return whisper(`${link(it.id, it.n)} has no daily average of its own. \`/relic\` shows what opening it is worth.`);
+    return whisper(`${link(it.id, it.n)} has no daily average: those cover Prime parts and sets.${it.tradable && it.m ? ` See current listings on ${marketLink(it)}.` : ''}`);
+  }
+  const { slug, name, it, set } = hit, p = prices.get(slug), part = partOf(it, slug);
+  const lines = [`**≈${plat(p.p)}** daily average`], whole = set && it ? setVsParts(it) : null;
+  const fields = [];
+  if (whole) {
+    lines.push(`Parts ≈${plat(whole.sum)} (${whole.trades} ${whole.trades === 1 ? 'trade' : 'trades'}). ${whole.verdict}`);
+    fields.push({ name: 'Parts', value: fit(it.parts.filter(x => x.m).map(x => `${x.n}${x.qty > 1 ? ` ×${x.qty}` : ''} · ≈${plat(prices.get(x.m).p)}`)) });
+  } else if (part?.ducats) {
+    lines.push(`${part.ducats} ducats${part.ducats / p.p >= 10 ? '. **Better as ducats**: 10 or more per platinum.' : ''}`);
+    if (prices.has(it.m)) lines.push(`The full ${link(it.id, it.n)} set is ≈${plat(prices.get(it.m).p)}.`);
+  }
+  lines.push(`[Current listings](https://warframe.market/items/${slug})`);
+  return { embeds: [{ title: name, url: it ? itemURL(it.id) : undefined, color: YELLOW, thumbnail: it?.img && { url: IMG + encodeURIComponent(it.img) }, description: lines.join('\n'), fields, footer: priceNote }] };
+}
+
+// Baro's stock: what Framedex knows first, cosmetics only counted
+export function baroEmbed(b) {
+  const here = baroHere(b);
+  const rows = (b.inventory || []).map(i => ({ i, it: findByName(i.item) }));
+  const known = rows.filter(x => x.it).sort((a, z) => a.it.cat.localeCompare(z.it.cat) || a.it.n.localeCompare(z.it.n)), other = rows.length - known.length;
+  const list = known.map(({ i, it }) => `${link(it.id, i.item)} · ${fmt(i.ducats)} ducats, ${fmt(i.credits)} cr`);
+  if (other) list.push(`${known.length ? 'And ' : ''}${other} ${known.length ? 'other ' : ''}${other === 1 ? 'item' : 'items'}, mostly cosmetics`);
+  return {
+    title: 'Baro Ki’Teer', url: `${SITE}/#/live`, color: YELLOW,
+    description: here ? fit([`At ${b.location}. Leaves ${ts(b.expiry)} (${ts(b.expiry, 'f')}).`, '', ...list], 4000)
+      : `Arrives ${ts(b.activation)} (${ts(b.activation, 'f')}) at ${b.location}.\nHis stock shows up when he arrives.`,
+  };
+}
+export async function baro() {
+  const ws = await world(), b = ws?.voidTrader;
+  if (!b || new Date(b.expiry) < Date.now()) return { content: 'Live game data doesn’t show Baro’s next visit right now. Try again in a few minutes.' };
+  return { embeds: [baroEmbed(b)] };
+}
+
+// ---------- squads: the message itself is the roster, so nothing needs storing ----------
+const row = (...components) => [{ type: 1, components }];
+const button = (custom_id, label, style = 2, disabled = false) => ({ type: 2, custom_id, label, style, disabled });
+const people = embed => [...(embed.description || '').matchAll(/<@!?(\d+)>/g)].map(m => m[1]);
+function squad(title, ids, size) {
+  const full = ids.length >= size, key = `${ids[0]}:${size}`;
+  return {
+    embeds: [{ title, color: full ? TIER_COLOR.Lith : VIOLET, description: ids.map((id, i) => `${i + 1}. <@${id}>${i ? '' : ' (host)'}`).join('\n'), footer: { text: full ? 'Squad full' : `${size - ids.length} ${size - ids.length === 1 ? 'slot' : 'slots'} open` } }],
+    components: row(button(`lfg:join:${key}`, 'Join', 1, full), button(`lfg:leave:${key}`, 'Leave'), button(`lfg:close:${key}`, 'Close', 4)),
+  };
+}
+async function lfg({ mission, slots = 3 }, user, env) {
+  const setup = await getSetup(env), ch = setup.channels.lfg, role = setup.roles.LFG;
+  if (!ch) return whisper(`I can’t find #${CHANNELS.lfg}. An Officer can check the channel name.`);
+  await rest(env, 'POST', `/channels/${ch}/messages`, {
+    content: role ? `<@&${role}>` : undefined, allowed_mentions: { parse: [], roles: role ? [role] : [] }, ...squad(escMd(mission.trim()).slice(0, 250), [user], slots + 1),
+  });
+  return whisper(`Posted in <#${ch}>. Close it there when you’re done.`);
+}
+// Known limit: two clicks landing in the same instant can drop one of them; clicking again fixes it. A Durable Object would rule it out.
+function lfgClick(action, host, size, user, message) {
+  const embed = message.embeds[0], ids = people(embed), title = embed.title;
+  const update = data => ({ type: 7, data }), no = content => ({ type: 4, data: whisper(content) });
+  if (action === 'close' || (action === 'leave' && user === host)) {
+    if (user !== host) return no('Only the host can close this squad.');
+    return update({ content: '', embeds: [{ title, color: 0x57506e, description: embed.description, footer: { text: 'Closed' } }], components: [] });
+  }
+  if (action === 'join') {
+    if (ids.includes(user)) return no('You’re already in this squad.');
+    if (ids.length >= size) return no('This squad is full.');
+    return update(squad(title, [...ids, user], size));
+  }
+  if (!ids.includes(user)) return no('You’re not in this squad.');
+  return update(squad(title, ids.filter(id => id !== user), size));
+}
+
+// ---------- ping roles ----------
+async function rolesPanel(member, env) {
+  const { roles } = await getSetup(env);
+  const officer = OFFICER_ROLES.some(n => roles[n] && member.roles.includes(roles[n])) || (BigInt(member.permissions || 0) & 8n);
+  if (!officer) return whisper('Only Officers can post the role buttons.');
+  const names = Object.keys(PING_ROLES);
+  return {
+    embeds: [{ title: 'Pick your pings', color: 0xff3d8b, description: `${names.map(n => `**${n}** · ${PING_ROLES[n]}`).join('\n')}\n\nPress a button to turn a ping on, and again to turn it off.` }],
+    components: row(...names.map(n => button(`role:${n}`, n))),
+  };
+}
+async function roleClick(name, i, env) {
+  const { roles, guild } = await getSetup(env), id = Object.hasOwn(PING_ROLES, name) && roles[name];
+  if (!id) return whisper(`I can’t find the ${escMd(name)} role. Let an Officer know.`);
+  const has = i.member.roles.includes(id);
+  try {
+    await rest(env, has ? 'DELETE' : 'PUT', `/guilds/${guild}/members/${i.member.user.id}/roles/${id}`);
+  } catch (err) {
+    if (err.status === 403) return whisper('I’m not allowed to change that role. An Officer needs to drag my role above the ping roles in Server Settings → Roles.');
+    throw err;
+  }
+  return whisper(has ? `${name} pings are off.` : `${name} pings are on.`);
+}
+
+// ---------- relic wishlist: one key per person and relic, so two changes at once can't undo each other ----------
+const wishes = async (env, user) => (await env.KV.list({ prefix: `wish:${user}:` })).keys.map(k => byId.get(k.name.split(':')[2])).filter(Boolean);
+async function wish(sub, value, user, env) {
+  const mine = await wishes(env, user);
+  if (sub === 'list') {
+    if (!mine.length) return whisper('Your list is empty. Add a relic with `/wish add`.');
+    const tiers = openFissures(await world());
+    return whisper(`**Your relics**\n${fit(mine.map(r => { const n = openCount(tiers, r.tier); return `${link(r.id, r.n)}${n ? ` · ${n} ${n === 1 ? 'fissure' : 'fissures'} open` : ''}`; }), 1800)}`);
+  }
+  const it = findItem(value, 'relic');
+  if (!it) return notFound(value);
+  if (sub === 'remove') {
+    if (!mine.includes(it)) return whisper(`${it.n} isn’t on your list.`);
+    await env.KV.delete(`wish:${user}:${it.id}`);
+    return whisper(`Removed ${it.n} from your list.`);
+  }
+  if (mine.includes(it)) return whisper(`${it.n} is already on your list.`);
+  if (mine.length >= WISH_MAX) return whisper(`Your list is full (${WISH_MAX} relics). Remove one first.`);
+  await env.KV.put(`wish:${user}:${it.id}`, '1');
+  return whisper(`Added ${it.n}. I’ll ping you when a new ${it.tier === 'Omnia' ? 'Omnia' : `${it.tier} or Omnia`} fissure opens, at most once every ${WISH_HOURS} hours.`);
+}
+
+// ---------- autocomplete ----------
+const choice = (name, value) => ({ name: name.slice(0, 100), value: value.slice(0, 100) });
+export async function autocomplete(i, env) {
+  const { name, options = [] } = i.data, sub = options[0]?.type === SUB ? options[0] : null;
+  const q = String((sub?.options || options).find(o => o.focused)?.value || '');
+  if (name === 'price') return norm(q) ? searchPriced(q).map(x => choice(x.name, x.slug)) : [];
+  const label = it => choice(`${it.n}${it.vaulted ? ' (vaulted)' : ''}`, it.id);
+  if (name === 'wish' && sub.name === 'remove') return (await wishes(env, i.member.user.id)).filter(r => r._name.includes(norm(q))).slice(0, 25).map(label);
+  if (name === 'relic' || name === 'wish') return norm(q) ? search(q, { cat: 'relic' }).map(label) : farmFirst().map(label);
+  return norm(q).length > 1 ? search(q).map(label) : [];
+}
+// nothing typed yet: the relics worth the most
+const farmFirst = () => rankedRelics().slice(0, 25).map(x => x.r);
+
+// ---------- dispatch ----------
+// `later` answers "thinking…" at once and fills in the reply, for anything that waits on another server (Discord allows 3 seconds)
+export function route(i, env) {
+  if (i.type === 3) {
+    const [kind, a, b, c] = i.data.custom_id.split(':');
+    if (kind === 'role') return { later: () => roleClick(a, i, env), ephemeral: true };
+    if (kind === 'lfg') return { now: lfgClick(a, b, Number(c), i.member.user.id, i.message) };
+    return { now: { type: 4, data: whisper('That button no longer works.') } };
+  }
+  const { name, options = [] } = i.data, args = Object.fromEntries(options.map(o => [o.name, o.value])), user = i.member.user.id;
+  const now = data => ({ now: Promise.resolve(data).then(data => ({ type: 4, data })) });
+  switch (name) {
+    // a name that matches nothing is answered at once, so only the person who typed it sees that
+    case 'item': return findItem(args.name) ? { later: () => item(args.name) } : now(notFound(args.name));
+    case 'relic': return findItem(args.name, 'relic') ? { later: () => relic(args.name) } : now(notFound(args.name));
+    case 'farm': return { later: farmNow };
+    case 'price': return now(price(args.name));
+    case 'baro': return { later: baro };
+    case 'lfg': return { later: () => lfg(args, user, env), ephemeral: true };
+    case 'wish': return { later: () => wish(options[0].name, options[0].options?.[0]?.value, user, env), ephemeral: true };
+    case 'roles': return now(rolesPanel(i.member, env));
+    default: return { now: { type: 4, data: whisper('I don’t know that command. Try again in a few minutes.') } };
+  }
+}

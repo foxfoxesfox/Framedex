@@ -45,6 +45,89 @@ warframe.market refuses requests from Cloudflare (403), both from the Pages buil
 - The Action pushes to `main`, so pull in GitHub Desktop before you push your own changes.
 - Live "cheapest seller online" prices only work where warframe.market answers, which today means the local dev server. On the hosted site the first refused request switches them off for the visit, and pages fall back to the daily averages.
 
+## Discord bot
+
+`bot/` is Planarcadia's own Discord bot. It runs as a small Cloudflare Worker, separate from the site, and answers with the same data. There's no server to rent.
+
+| Command | What it does |
+| --- | --- |
+| `/item`, `/relic`, `/price` | Look something up: how to get it, best sources, daily average price |
+| `/farm` | The best relics to open right now, ranked like the site's Farm now page |
+| `/baro` | When Baro is here and what he sells |
+| `/lfg` | Posts a squad in #lfg with Join, Leave and Close buttons |
+| `/wish add`, `/wish remove`, `/wish list` | A relic list per person, with a ping when a fissure opens for one of them |
+| `/roles` | Officers only: posts the buttons people press to pick their pings |
+
+Every 5 minutes it also checks the game and posts what's new:
+
+- **#baro**: his arrival with his stock (pings @Baro), and a reminder 4 hours before he leaves
+- **#fissures**: one board of open fissures, edited in place, plus a @Steel Path ping for new Steel Path Omnia fissures (at most every 3 hours)
+- **#sortie-archon**: the daily sortie, the weekly Archon Hunt and the current Arbitration (pings @Arbitration every hour; the old one is deleted)
+
+Channel names, role names and how often it pings are in `bot/config.js`.
+
+### Set it up
+
+You need one secret, the bot token. Treat it like a password: it goes from Discord straight into Cloudflare, never into this repo or a chat.
+
+**1. Create the bot in Discord**
+
+1. Open <https://discord.com/developers/applications> and click **New Application**. Name it (for example Framedex) and create it.
+2. Open **Installation** on the left. Set **Install Link** to **None** and save.
+3. Open **Bot**. Turn **Public Bot** off and save, so only you can add it to servers. Leave the three "Privileged Gateway Intents" off: it doesn't need them.
+4. Still on **Bot**, click **Reset Token**, then **Copy**. Discord shows it only once. Keep this tab open.
+
+**2. Create the Worker in Cloudflare**
+
+1. In the Cloudflare dashboard, open **Workers & Pages** → **Create application**, choose **GitHub** and pick the Framedex repo.
+2. Fill in the project settings:
+   - Name: `framedex-bot` (it has to be exactly this)
+   - Build command: `npm run build:live`
+   - Deploy command: `npx wrangler deploy`
+   - Root directory (may be called Path, or sit under advanced settings): `bot`
+3. Click **Save and Deploy** and wait for the build to finish. Cloudflare also creates the bot's storage.
+
+**3. Add the token**
+
+1. Open the `framedex-bot` Worker → **Settings** → **Variables and Secrets** → **Add**.
+2. Type: **Secret**. Name: `DISCORD_TOKEN`. Value: paste the token. Click **Deploy**.
+
+**4. Invite the bot**
+
+1. In the Worker's **Settings** → **Domains & Routes**, open its `workers.dev` address. The page shows how the setup is going.
+2. Within 5 minutes it shows an invite link. Open it, pick Planarcadia and approve. The bot asks for four permissions: View Channels, Send Messages, Embed Links and Manage Roles.
+
+**5. Let it into the private channels**
+
+1. In Discord, right-click the **Clan** category → **Edit Category** → **Permissions** → add the bot's role, and allow **View Channel**, **Send Messages** and **Embed Links**. Do the same for **Alerts**.
+2. In **Server Settings** → **Roles**, drag the bot's role above Baro, Steel Path, Arbitration and LFG. Discord only lets a bot give out roles below its own.
+
+**6. Connect the commands**
+
+1. Copy the Worker's `workers.dev` address.
+2. In the Discord Developer Portal, open your application → **General Information**, paste it into **Interactions Endpoint URL** and save. Discord tests it on the spot, so if it saves, it works.
+
+The bot registers its own slash commands, so there's nothing to run for that. Try `/farm` in #bot-commands, then use `/roles` once in a channel everyone can see.
+
+### If something's off
+
+Open the Worker's `workers.dev` address. It lists what's missing.
+
+- **"Missing Access" or "Missing Permissions"**: repeat step 5.
+- **"Not found by name"**: a channel or role was renamed. Change it in `bot/config.js`, or rename it back.
+- **"401"**: the token is wrong or was reset. Add the new one as in step 3.
+- **The build says it needs a workers.dev subdomain**: open **Workers & Pages** once, pick a subdomain, then retry the build.
+
+### Costs
+
+It's built for Cloudflare's free plan, which stops at its limits instead of charging. A busy day uses about 300 of the 1,000 daily storage writes and 300 of the 1,000 daily storage lists. Each command is one of 100,000 daily requests.
+
+### Good to know
+
+- Every push redeploys the bot, and the daily price update is a push, so its prices and items stay as fresh as the site's.
+- warframestat.us doesn't report the current Arbitration any more. The bot uses the fixed schedule from [browse.wf](https://browse.wf), packed in on each deploy for 60 days ahead.
+- It can't log deleted messages or greet new members. That needs a program connected to Discord around the clock, which a Worker isn't.
+- To test changes: `cd bot`, `npm install`, `npm test`. The tests also check that the bot still says the same as the site, so they fail if the two drift apart.
 ## Files
 
 - `scripts/build-data.mjs`: pulls the WFCD category files and warframe.market's item list and daily prices, and writes `items.json` (about 3.5 MB, 490 KB gzipped), `locations.json` (about 1 MB, 135 KB gzipped, loaded only on location pages) and `prices.json`
@@ -55,6 +138,7 @@ warframe.market refuses requests from Cloudflare (403), both from the Pages buil
 - `functions/api/price/[slug].js`: current warframe.market orders for one item, cached 3 minutes
 - `lib/edge-cache.js`: shared edge-cache helper for the functions (kept outside `functions/` so it isn't a route)
 - `scripts/dev.mjs`: local server that also runs the functions
+- `bot/`: the Discord bot. `src/index.js` receives commands, `src/commands.js` answers them, `src/alerts.js` posts the alerts, `src/framedex.js` is the site's lookup logic, and `build.mjs` packs the data in
 
 Prices marked "≈" come from warframe.market's daily summary data and are estimates; "cheapest seller online" is live.
 

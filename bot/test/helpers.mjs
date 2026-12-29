@@ -1,0 +1,96 @@
+// A stand-in Discord, a stand-in KV and a clock the tests control.
+import { mock } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { generateKeyPairSync, sign } from 'node:crypto';
+
+export const sample = () => JSON.parse(readFileSync(new URL('world-state.json', import.meta.url), 'utf8'));
+// ten minutes after the sample was taken; it stays the "current" game data as the clock moves
+export const NOW = Date.parse(sample().timestamp) + 60_000;
+mock.timers.enable({ apis: ['Date'], now: NOW });
+export const setTime = t => mock.timers.setTime(+new Date(t));
+
+const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+const rawKey = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex');
+
+export class KV {
+  data = new Map(); writes = 0; lists = 0;
+  async get(k, type) { const v = this.data.get(k) ?? null; return v && type === 'json' ? JSON.parse(v) : v; }
+  async put(k, v) { this.writes++; this.data.set(k, v); }
+  async delete(k) { this.data.delete(k); }
+  async list({ prefix }) { this.lists++; return { keys: [...this.data.keys()].filter(k => k.startsWith(prefix)).map(name => ({ name })), list_complete: true }; }
+}
+
+export const ID = { guild: '900000000000000001', app: '900000000000000002', officer: '900000000000000101', user: '900000000000000201', other: '900000000000000202', third: '900000000000000203' };
+export const CH = { baro: '910000000000000001', fissures: '910000000000000002', 'sortie-archon': '910000000000000003', lfg: '910000000000000004' };
+export const ROLE = { Baro: '920000000000000001', 'Steel Path': '920000000000000002', Arbitration: '920000000000000003', LFG: '920000000000000004', Officer: ID.officer, Warlord: '920000000000000006' };
+
+// what Discord would hold: messages by id, plus a log of every call
+export function world() {
+  const w = { ws: sample(), wsDown: false, invited: true, channels: { ...CH }, messages: new Map(), calls: [], replies: [], fail: null, next: 1 };
+  globalThis.fetch = async (url, init = {}) => {
+    const method = init.method || 'GET', body = init.body ? JSON.parse(init.body) : undefined;
+    const ok = (data, status = 200) => new Response(status === 204 ? null : JSON.stringify(data), { status });
+    if (String(url).startsWith('https://api.warframestat.us/')) return w.wsDown ? new Response('down', { status: 503 }) : ok(w.ws);
+    const path = String(url).replace('https://discord.com/api/v10', '');
+    w.calls.push({ method, path, body });
+    const failed = w.fail?.(method, path);
+    if (failed) return ok({ message: 'nope' }, failed);
+    if (path.startsWith('/webhooks/')) { checkMessage(body); w.replies.push(body); return ok({}); }
+    if (init.headers?.authorization !== 'Bot test.token') throw new Error('no bot token on ' + path);
+    if (path === '/applications/@me') return ok({ id: ID.app, verify_key: rawKey });
+    if (path === '/users/@me/guilds') return ok(w.invited ? [{ id: ID.guild, name: 'Planarcadia' }] : []);
+    if (path === `/guilds/${ID.guild}/channels`) return ok(Object.entries(w.channels).map(([name, id]) => ({ id, name, type: 0 })));
+    if (path === `/guilds/${ID.guild}/roles`) return ok(Object.entries(ROLE).map(([name, id]) => ({ id, name })));
+    if (path === `/applications/${ID.app}/guilds/${ID.guild}/commands`) { w.commands = body; return ok(body); }
+    if (/\/members\/\d+\/roles\/\d+$/.test(path)) return ok(null, 204);
+    const m = path.match(/^\/channels\/(\d+)\/messages(?:\/(\d+))?$/);
+    if (!m) throw new Error('unexpected call ' + method + ' ' + path);
+    if (method === 'POST') { checkMessage(body); const id = String(930000000000000000n + BigInt(w.next++)); w.messages.set(id, { id, channel: m[1], ...body }); return ok({ id }); }
+    if (!w.messages.has(m[2])) return ok({ message: 'Unknown Message' }, 404);
+    if (method === 'DELETE') { w.messages.delete(m[2]); return ok(null, 204); }
+    checkMessage(body); Object.assign(w.messages.get(m[2]), body); return ok({ id: m[2] });
+  };
+  w.posts = name => [...w.messages.values()].filter(m => m.channel === CH[name]);
+  return w;
+}
+
+// Discord's own limits, so a reply it would refuse fails here first
+export function checkMessage(m) {
+  const over = (v, max, what) => { if (v !== undefined && (typeof v !== 'string' || !v.length || v.length > max)) throw new Error(`${what} is ${v?.length} long (1–${max})`); };
+  if (!m.content && !m.embeds?.length) throw new Error('empty message');
+  if (m.content) over(m.content, 2000, 'content');
+  if ((m.embeds?.length || 0) > 10) throw new Error('too many embeds');
+  let total = 0;
+  for (const e of m.embeds || []) {
+    over(e.title, 256, 'title'); over(e.description, 4096, 'description'); over(e.footer?.text, 2048, 'footer');
+    if ((e.fields?.length || 0) > 25) throw new Error('too many fields');
+    for (const f of e.fields || []) { over(f.name, 256, 'field name'); over(f.value, 1024, `field ${f.name}`); total += f.name.length + f.value.length; }
+    total += (e.title?.length || 0) + (e.description?.length || 0) + (e.footer?.text.length || 0);
+  }
+  if (total > 6000) throw new Error(`embeds hold ${total} characters (max 6000)`);
+  if (/undefined|NaN|\[object|(?<![-\/\w])null\b/.test(JSON.stringify(m))) throw new Error('broken text: ' + JSON.stringify(m).match(/.{0,60}(undefined|NaN|\[object|(?<![-\/\w])null\b).{0,40}/)?.[0]);
+}
+
+export const env = kv => ({ DISCORD_TOKEN: 'test.token', KV: kv });
+export function request(payload, { at = Math.floor(Date.now() / 1000), key = privateKey, tamper = '' } = {}) {
+  const body = JSON.stringify(payload);
+  return new Request('https://bot.test/', { method: 'POST', body: body + tamper, headers: { 'x-signature-timestamp': String(at), 'x-signature-ed25519': sign(null, Buffer.from(at + body), key).toString('hex') } });
+}
+export const otherKey = () => generateKeyPairSync('ed25519').privateKey;
+
+export const member = (id = ID.user, roles = []) => ({ user: { id }, roles, permissions: '0' });
+const base = who => ({ id: '1', application_id: ID.app, token: 'tok', guild_id: ID.guild, member: who || member() });
+export const command = (name, options = [], who) => ({ ...base(who), type: 2, data: { name, options } });
+export const click = (custom_id, who, message) => ({ ...base(who), type: 3, data: { custom_id, component_type: 2 }, message });
+export const typing = (name, options, who) => ({ ...base(who), type: 4, data: { name, options } });
+
+// sends an interaction the way Discord does and returns what the person ends up seeing
+export async function send(worker, w, e, payload) {
+  const waits = [];
+  const before = w.replies.length;
+  const res = await worker.fetch(request(payload), e, { waitUntil: p => waits.push(p) });
+  const first = await res.json();
+  await Promise.all(waits);
+  if (first.type !== 5) { if (first.data?.content || first.data?.embeds) checkMessage(first.data); return { type: first.type, private: first.data?.flags === 64, ...first.data }; }
+  return { type: 5, private: first.data.flags === 64, ...w.replies[before] };
+}

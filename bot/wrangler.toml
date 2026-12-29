@@ -1,0 +1,16 @@
+# The Discord bot's Cloudflare Worker. Setup steps are in the README, under "Discord bot".
+name = "framedex-bot"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+# remembers what was already posted, and the wishlists. Cloudflare creates it on the first deploy, so there's no id here
+[[kv_namespaces]]
+binding = "KV"
+
+[observability]
+enabled = true
