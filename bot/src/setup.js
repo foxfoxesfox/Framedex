@@ -1,7 +1,7 @@
 // /setup: creates the channels and roles named in config.js and posts the bot's standing messages.
-// Safe to run again: it only adds what's missing and updates its own messages. The only thing it deletes
+// Safe to run again: it only adds what's missing and updates its own messages and roles. The only thing it deletes
 // is its own older messages in the channels where those stand.
-import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, MEMBER_ROLE, OFFICER_ROLES, PING_ROLES, RANKS, RANK_ASK_DAYS, RULES, SITE, START_RANK } from '../config.js';
+import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, LFG_COLOR, MEMBER_ROLE, OFFICER_ROLES, PING_COLOR, PING_ROLES, RANKS, RANK_ASK_DAYS, RULES, SITE, START_RANK } from '../config.js';
 import { norm } from './framedex.js';
 import { EPHEMERAL, fit, getApp, getSetup, isAdmin, rest } from './discord.js';
 import { PICKS, reactionPath } from './picks.js';
@@ -14,11 +14,11 @@ const button = (custom_id, label, style = 2) => ({ type: 2, custom_id, label, st
 const rows = list => Array.from({ length: Math.ceil(list.length / 5) }, (_, n) => ({ type: 1, components: list.slice(n * 5, n * 5 + 5) }));
 
 const lfgPanel = () => ({
-  embeds: [{ title: 'Find a squad', color: 0xb78cff, description: `React with what you like to run. You’re pinged in #${CHANNELS.lfg} when someone needs people for it. Click it again to turn it off.\n\n${LFG.map(k => `${k.emoji} **${k.name}** · ${k.what}`).join('\n')}\n\nYour own picks stay highlighted. A change takes a few seconds.\n\n**Need people?** Tag the role in #${CHANNELS.lfg}, like \`LF3 Archon Hunt @LFG Weeklies\`, or use \`/lfg\`.` }],
+  embeds: [{ title: 'Find a squad', color: LFG_COLOR, description: `React with what you like to run. You’re pinged in #${CHANNELS.lfg} when someone needs people for it. Click it again to turn it off.\n\n${LFG.map(k => `${k.emoji} **${k.name}** · ${k.what}`).join('\n')}\n\nYour own picks stay highlighted. A change takes a few seconds.\n\n**Need people?** Tag the role in #${CHANNELS.lfg}, like \`LF3 Archon Hunt @LFG Weeklies\`, or use \`/lfg\`.` }],
   components: [], // older versions had buttons
 });
 const alertsPanel = () => ({
-  embeds: [{ title: 'Alert pings', color: 0xff3d8b, description: `Everyone can read the alert channels, and they stay silent. React to an alert to be pinged for it, and click it again to stop.\n\n${Object.entries(PING_ROLES).map(([name, { emoji, what }]) => `${emoji} **${name}** · ${what}`).join('\n')}\n\nYour own picks stay highlighted. A change takes a few seconds.` }],
+  embeds: [{ title: 'Alert pings', color: PING_COLOR, description: `Everyone can read the alert channels, and they stay silent. React to an alert to be pinged for it, and click it again to stop. Each one posts in the channel with its name.\n\n${Object.entries(PING_ROLES).map(([name, { emoji, what }]) => `${emoji} **${name}** · ${what}`).join('\n')}\n\nYour own picks stay highlighted. A change takes a few seconds.` }],
   components: [],
 });
 // lowest rank first, the way people climb them
@@ -46,7 +46,21 @@ export async function buildServer(i, env) {
 
   // ranks that are only a title. The ones with power are never created here, because a new role of that name would get it
   const titles = RANKS.filter(r => !OFFICER_ROLES.includes(r.name)), newTitles = titles.filter(r => !role(r.name));
-  const missing = [...Object.keys(PING_ROLES).map(name => ({ name, mentionable: true })), ...LFG.map(k => ({ name: k.role, mentionable: true }))].filter(r => !role(r.name));
+  const picks = [...Object.entries(PING_ROLES).map(([name, { was }]) => ({ name, was, color: PING_COLOR })), ...LFG.map(k => ({ name: k.role, color: LFG_COLOR }))];
+  // roles from older versions get their new name and a colour. A colour someone chose by hand stays
+  let coloured = 0;
+  for (const { name, was, color } of picks) {
+    const r = role(name) || (was && role(was)), change = r && { ...(norm(r.name) !== norm(name) && { name }), ...(!r.color && { color }) };
+    if (!r || !Object.keys(change).length) continue;
+    await step(`@${r.name}`, async () => {
+      await rest(env, 'PATCH', `/guilds/${guild}/roles/${r.id}`, change);
+      if (change.name) made.push(`@${name} (renamed from @${r.name})`);
+      if (change.color) coloured++;
+      Object.assign(r, change);
+    });
+  }
+  if (coloured) made.push(`a colour for ${coloured} ${coloured === 1 ? 'role' : 'roles'}`);
+  const missing = picks.filter(r => !role(r.name)).map(({ name, color }) => ({ name, color, mentionable: true }));
   // a brand-new server needs so much that the ranks wait for a second run: the free plan allows 50 requests at a time
   const later = newTitles.length && missing.length > 6;
   if (later) problems.push('That was a lot to create at once. Run `/setup` once more to add the ranks.');
@@ -128,8 +142,10 @@ export async function buildServer(i, env) {
   if (made.length >= 12) { if (!later) problems.push('That was a lot to create at once. Run `/setup` once more to add the emoji.'); } else {
     // the emoji people click. Discord allows about four new ones a second
     for (const [key, picks] of Object.entries(PICKS)) {
-      const missing = reactions[key] ? picks.filter(p => !reactions[key].some(r => r.me && r.emoji.name === p.emoji)) : [];
+      const mine = (reactions[key] || []).filter(r => r.me).map(r => r.emoji.name), missing = reactions[key] ? picks.filter(p => !mine.includes(p.emoji)) : [];
+      const dropped = mine.filter(emoji => !picks.some(p => p.emoji === emoji)); // from before an emoji was changed
       try {
+        for (const emoji of dropped) await rest(env, 'DELETE', `${reactionPath(panels[key], emoji)}/@me`);
         for (const { emoji } of missing) {
           await rest(env, 'PUT', `${reactionPath(panels[key], emoji)}/@me`);
           await new Promise(r => setTimeout(r, env.WAIT ?? 300));

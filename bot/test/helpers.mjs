@@ -55,6 +55,8 @@ export function world() {
       w.roles.push(r);
       return ok(r);
     }
+    const role = method === 'PATCH' && path.match(/^\/guilds\/\d+\/roles\/(\d+)$/);
+    if (role) return ok(Object.assign(w.roles.find(x => x.id === role[1]), body));
     if (/^\/channels\/\d+\/permissions\/\d+$/.test(path)) return ok(null, 204);
     const renamed = method === 'PATCH' && path.match(/^\/channels\/(\d+)$/);
     if (renamed) {
@@ -71,7 +73,7 @@ export function world() {
     const r = path.match(/^\/channels\/\d+\/messages\/(\d+)\/reactions\/([^/?]+)(?:\/(@me)|\?limit=100(?:&after=(\d+))?)$/);
     if (r) {
       const list = (w.reacted[r[1]] ??= {})[decodeURIComponent(r[2])] ??= new Set();
-      if (r[3]) { list.add(ID.app); return ok(null, 204); }
+      if (r[3]) { list[method === 'PUT' ? 'add' : 'delete'](ID.app); return ok(null, 204); }
       return ok([...list].sort().filter(id => !r[4] || id > r[4]).slice(0, 100).map(id => ({ id })));
     }
     const reactions = id => Object.entries(w.reacted[id] || {}).filter(([, s]) => s.size).map(([name, s]) => ({ emoji: { id: null, name }, count: s.size, me: s.has(ID.app) }));

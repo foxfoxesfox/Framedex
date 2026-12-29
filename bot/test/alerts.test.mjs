@@ -125,12 +125,12 @@ test('new Steel Path fissures ping at most every few hours, wishlists once per p
 
   w.ws.fissures.push(fissure(clock, { node: 'C (Void)', tier: 'Omnia', isHard: true }));
   await run(e);
-  assert.equal(pings(ROLE['Steel Path']).length, 1);
+  assert.equal(pings(ROLE.Fissures).length, 1);
   assert.equal(pings(ID.other).length, 1, 'an Omnia fissure takes any relic');
   assert.equal(pings(ID.user).length, 1, 'already pinged in the last hours');
   w.ws.fissures.push(fissure(clock, { node: 'D (Void)', tier: 'Omnia', isHard: true }));
   await run(e);
-  assert.equal(pings(ROLE['Steel Path']).length, 1);
+  assert.equal(pings(ROLE.Fissures).length, 1);
   await run(e, clock + 2 * HOUR);
   assert.equal(w.posts('fissures').length, 1, 'only the board is left once those fissures close');
 });

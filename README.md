@@ -61,7 +61,7 @@ warframe.market refuses requests from Cloudflare (403), both from the Pages buil
 Every 5 minutes it also checks the game and posts what's new, one channel per alert:
 
 - **#baro**: his arrival with his stock (mentions @Baro), and a reminder 4 hours before he leaves
-- **#fissures**: one board of open fissures, edited in place, plus a @Steel Path mention for new Steel Path Omnia fissures (at most every 3 hours)
+- **#fissures**: one board of open fissures, edited in place, plus a @Fissures mention for new Steel Path Omnia fissures (at most every 3 hours)
 - **#sortie**: the daily sortie (mentions @Sortie)
 - **#archon-hunt**: the weekly Archon Hunt (mentions @Archon Hunt)
 - **#arbitration**: the current Arbitration (mentions @Arbitration every hour; the old one is deleted)

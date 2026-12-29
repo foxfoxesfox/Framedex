@@ -29,6 +29,7 @@ export const LFG = [
   { name: 'Farming', emoji: '💎', what: 'resources, credits and levelling gear' },
   { name: 'Help', emoji: '❓', what: 'quests, the star chart, or anything you’re stuck on' },
 ].map(k => ({ ...k, role: `LFG ${k.name}` }));
+export const LFG_COLOR = 0xb78cff; // of these roles and the message in #lfg-roles
 
 // joining: approved people get the first role, rejected ones the second
 export const MEMBER_ROLE = 'Member'; // opens the clan channels, whatever someone's rank is
@@ -43,14 +44,15 @@ export const RULES = [
 ];
 
 // alerts are silent unless someone reacts with their emoji in #alerts-setup, which gives them one of these roles.
-// Only the people with the role are notified
+// Only the people with the role are notified. Each role is named after its channel; `was` is an older name that /setup renames
 export const PING_ROLES = {
   Baro: { emoji: '🛒', what: 'Baro Ki’Teer has arrived' },
   Sortie: { emoji: '🎯', what: 'the new Sortie, every day' },
   'Archon Hunt': { emoji: '🏹', what: 'the new Archon Hunt, every week' },
   Arbitration: { emoji: '🏆', what: 'the new Arbitration, every hour' },
-  'Steel Path': { emoji: '💀', what: 'a new Steel Path Omnia fissure' },
+  Fissures: { emoji: '🌀', what: 'a new Steel Path Omnia fissure', was: 'Steel Path' },
 };
+export const PING_COLOR = 0xff3d8b; // of these roles and the message in #alerts-setup
 // the clan's ranks, named as in the game, highest first. They're titles: only the ones in OFFICER_ROLES can do more.
 // /setup creates the others, in this order.
 // `months` is how long someone has to be in the server before the bot asks the officers about that rank; the others are given by hand

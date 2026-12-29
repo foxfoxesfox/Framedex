@@ -28,15 +28,15 @@ test('every pick has its own emoji and role', () => {
 
 test('a reaction gives the role, taking it back removes it, and nothing is posted', async () => {
   const { w, kv, run, who, names } = await start({ 11: ['Member', 'Ranger'], 12: ['Aeon'], 13: ['Member'] });
-  who('LFG Relics').add('11'); who('Steel Path').add('11'); who('LFG Relics').add('12');
+  who('LFG Relics').add('11'); who('Fissures').add('11'); who('LFG Relics').add('12');
   const messages = w.messages.size, writes = kv.writes;
   await run();
-  assert.equal(names('11'), 'LFG Relics,Member,Ranger,Steel Path', 'the Steel Path alert, not the squad with the same emoji');
+  assert.equal(names('11'), 'Fissures,LFG Relics,Member,Ranger');
   assert.equal(names('12'), 'Aeon,LFG Relics', 'officers don’t need Member');
   assert.equal(names('13'), 'Member');
   who('LFG Relics').delete('11');
   await run();
-  assert.equal(names('11'), 'Member,Ranger,Steel Path');
+  assert.equal(names('11'), 'Fissures,Member,Ranger');
   assert.equal(names('12'), 'Aeon,LFG Relics');
   assert.equal(w.messages.size, messages);
   assert.equal(kv.writes, writes, 'nothing stored');

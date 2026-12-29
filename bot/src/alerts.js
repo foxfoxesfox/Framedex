@@ -151,7 +151,7 @@ async function fissurePings(env, ws, state, post) {
   const steel = fresh.filter(f => f.isHard && STEEL_PATH_TIERS.includes(f.tier));
   if (steel.length && now - state.steelAt >= STEEL_PATH_HOURS * HOUR) {
     state.steelAt = now;
-    await post('fissures', { ping: 'Steel Path', content: 'New Steel Path fissures', embeds: [{ color: TIER_COLOR[steel[0].tier], description: fit(steel.map(line), 4000) }], until: last(steel) });
+    await post('fissures', { ping: 'Fissures', content: 'New Steel Path fissures', embeds: [{ color: TIER_COLOR[steel[0].tier], description: fit(steel.map(line), 4000) }], until: last(steel) });
   }
 
   // wishlists: people whose relic fits one of the new fissures (Omnia ones take any relic)

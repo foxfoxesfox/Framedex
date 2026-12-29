@@ -4,7 +4,7 @@ import { CH, ID, KV, NOW, ROLE, checkMessage, click, command, env, form, member,
 import worker from '../src/index.js';
 import { baroEmbed, item, relic, price } from '../src/commands.js';
 import { items, priced } from '../src/framedex.js';
-import { LFG, RANKS } from '../config.js';
+import { LFG, LFG_COLOR, PING_COLOR, PING_ROLES, RANKS } from '../config.js';
 
 const w = world(), kv = new KV(), e = env(kv), ctx = { waitUntil() {} };
 const ask = payload => send(worker, w, e, payload);
@@ -156,7 +156,7 @@ test('/setup builds what’s missing from the server as it is today, and running
   w.extra = [{ id: '970000000000000000', name: 'Alerts', type: 4, permission_overwrites: alerts }];
   w.parent = '970000000000000000';
   w.channels = { welcome: '970000000000000001', baro: '970000000000000002', fissures: '970000000000000003', 'sortie-archon': old };
-  w.roles = [mine, { id: ID.officer, name: 'Emanator', position: 9 }, { id: ROLE.Member, name: 'Member', position: 5 }, ...['Baro', 'Steel Path', 'Arbitration', 'LFG'].map((name, k) => ({ id: `98000000000000000${k}`, name, position: 1 }))];
+  w.roles = [mine, { id: ID.officer, name: 'Emanator', position: 9 }, { id: ROLE.Member, name: 'Member', position: 5 }, ...['Baro', 'Steel Path', 'Arbitration', 'LFG'].map((name, k) => ({ id: `98000000000000000${k}`, name, position: 1, color: name === 'Baro' ? 0x123456 : 0 }))];
 
   assert.match((await run({}, member(ID.user, [ID.officer]))).content, /Only server admins/);
   assert.match((await run({ app_permissions: '1024' })).content, /Manage Channels/);
@@ -177,6 +177,11 @@ test('/setup builds what’s missing from the server as it is today, and running
   const can = (c, id) => { const o = c.permission_overwrites.find(x => x.id === id); return { view: !!(o?.allow & 1024), hidden: !!(o?.deny & 1024), send: !!(o?.allow & 2048) }; };
   for (const name of ['alerts-setup', 'archon-hunt', 'arbitration']) assert.deepEqual(get(name).permission_overwrites, alerts, 'same access as the other alerts');
   for (const k of LFG) { const r = w.roles.find(x => x.name === k.role); assert.deepEqual([r.permissions, r.mentionable], ['0', true]); }
+  const pings = Object.keys(PING_ROLES).map(name => w.roles.find(x => x.name === name));
+  assert.deepEqual(pings.map(x => x.color), [0x123456, ...Array(4).fill(PING_COLOR)], 'a colour chosen by hand stays');
+  assert.equal(pings.at(-1).id, '980000000000000001', 'the old Steel Path role under its new name');
+  assert.ok(!w.roles.some(x => x.name === 'Steel Path') && LFG.every(k => w.roles.find(x => x.name === k.role).color === LFG_COLOR));
+  assert.match(r.content, /@Fissures \(renamed from @Steel Path\), a colour for 2 roles/);
   assert.match(r.content, /can’t see #lfg\. .*create it first/);
   assert.ok(!w.extra.some(c => /^lfg(?!-roles$)/.test(c.name)), 'it doesn’t make a second #lfg');
   w.channels.lfg = '970000000000000005';
@@ -206,6 +211,11 @@ test('/setup builds what’s missing from the server as it is today, and running
   assert.match((await run()).content, /not allowed to add #ranks[\s\S]*Duplicate Channel/);
   w.fail = null;
   assert.match((await run()).content, /#ranks/);
+
+  // an emoji that was changed in config.js: the bot takes its own back
+  w.reacted[w.posts('alerts-setup')[0].id]['💀'] = new Set([ID.app]);
+  await run();
+  assert.equal(w.reacted[w.posts('alerts-setup')[0].id]['💀'].size, 0);
 
   // where the bot may not react
   w.reacted = {};
