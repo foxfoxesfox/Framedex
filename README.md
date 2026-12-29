@@ -69,7 +69,7 @@ Every 5 minutes it also checks the game and posts what's new, one channel per al
 
 Alerts are silent by default. People who want a sound press that alert's button (posted with `/roles`), which gives them its role; only they are mentioned and notified. For this, **Server Settings** → **Engagement** → **Default Notification Settings** has to be **Only @mentions**; `/setup` checks it. Wishlist pings always make a sound.
 
-**Squads.** People press buttons in #lfg-roles to pick what they like to run. Each one gives them a role, which opens its hidden channel, such as #lfg-relics. Pressing it again hides the channel. The bot answers privately with everything that person picked in green; **Show my choices** opens the same list. The server owner and admins always see every channel.
+**Squads.** People press buttons in #lfg-roles to pick what they like to run. Each one gives them a role, which opens its hidden channel, such as #lfg-relics. Pressing it again hides the channel. The bot answers privately with everything that person picked in green, and replaces that reply at the next click; **Show my choices** opens the same list. Anyone can tag these roles in a message, like `LF3 Archon Hunt @LFG Weeklies`, or use `/lfg`. The server owner and admins always see every channel.
 
 **Joining.** Newcomers see only #welcome and #announcements. They read the rules, press **Apply to join** and give their Warframe name. The application lands in #applications, where an Officer clicks **Approve** (gives Member) or **Reject** (gives Guest).
 

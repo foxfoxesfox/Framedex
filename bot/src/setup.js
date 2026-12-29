@@ -12,7 +12,7 @@ export const rows = list => Array.from({ length: Math.ceil(list.length / 5) }, (
 export const MY_ROLES = button('mine', 'Show my choices', 1);
 
 export const lfgPanel = () => ({
-  embeds: [{ title: 'Find a squad', color: 0xb78cff, description: `Pick what you like to run. Each one opens its own channel and pings you when someone needs a squad.\n\n${LFG.map(k => `**${k.name}** · ${k.what}`).join('\n')}\n\nPress a button again to turn it off and hide the channel. To look for people yourself, use \`/lfg\`.` }],
+  embeds: [{ title: 'Find a squad', color: 0xb78cff, description: `Pick what you like to run. Each one opens its own channel and pings you when someone needs a squad.\n\n${LFG.map(k => `**${k.name}** · ${k.what}`).join('\n')}\n\nPress a button again to turn it off and hide the channel.\n\n**Need people?** Tag the role in a message, like \`LF3 Archon Hunt @LFG Weeklies\`, or use \`/lfg\`.` }],
   components: [...rows(LFG.map(k => button(`role:${k.role}`, k.name))), ...rows([MY_ROLES])],
 });
 export const joinPanel = () => ({

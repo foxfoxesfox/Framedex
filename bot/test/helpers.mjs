@@ -37,6 +37,7 @@ export function world() {
     w.calls.push({ method, path, body });
     const failed = w.fail?.(method, path);
     if (failed) return ok({ message: 'nope' }, failed);
+    if (path.startsWith('/webhooks/') && method === 'DELETE') return ok(null, 204);
     if (path.startsWith('/webhooks/')) { checkMessage(body); w.replies.push(body); return ok({}); }
     if (init.headers?.authorization !== 'Bot test.token') throw new Error('no bot token on ' + path);
     if (path === '/applications/@me') return ok({ id: ID.app, verify_key: rawKey });

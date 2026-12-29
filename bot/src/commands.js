@@ -245,7 +245,27 @@ function myRoles(mine, roles, line = '') {
     components: [...rows(LFG.map(k => pick(k.role, k.name))), ...rows(Object.keys(PING_ROLES).map(n => pick(n, `${n} sound`)))],
   };
 }
+// one private reply per person: a click on a shared message takes away the reply from the click before.
+// Discord allows that for 15 minutes; after that an old reply stays until its reader dismisses it or restarts Discord
+async function replaceReply(i, env) {
+  const key = `reply:${i.member.user.id}`;
+  try {
+    const old = i.message?.flags & EPHEMERAL ? null : await env.KV.get(key);
+    await Promise.all([
+      old && rest(env, 'DELETE', `/webhooks/${i.application_id}/${old}/messages/@original`).catch(() => {}), // already gone
+      env.KV.put(key, i.token, { expirationTtl: 900 }),
+    ]);
+  } catch (err) { console.error('Reply clean-up', err); } // never worth failing the click over
+}
+async function showRoles(i, env) {
+  const [{ roles }] = await Promise.all([getSetup(env), replaceReply(i, env)]);
+  return myRoles(new Set(i.member.roles), roles);
+}
 async function roleClick(name, i, env) {
+  const [message] = await Promise.all([toggleRole(name, i, env), replaceReply(i, env)]);
+  return message;
+}
+async function toggleRole(name, i, env) {
   const { roles, channels, guild } = await getSetup(env), squad = LFG.find(k => k.role === name);
   const id = (squad || Object.hasOwn(PING_ROLES, name)) && roles[name];
   if (!id) return whisper(`I can’t find the ${escMd(name)} role. Let an Officer know.`);
@@ -307,7 +327,7 @@ export async function route(i, env) {
     const [kind, a, b, c] = i.data.custom_id.split(':');
     // pressed in someone's private reply: change that reply instead of adding another
     if (kind === 'role') return { later: () => roleClick(a, i, env), ephemeral: true, update: !!(i.message?.flags & EPHEMERAL) };
-    if (kind === 'mine') return { now: getSetup(env).then(({ roles }) => ({ type: 4, data: myRoles(new Set(i.member.roles), roles) })) };
+    if (kind === 'mine') return { later: () => showRoles(i, env), ephemeral: true };
     if (kind === 'lfg') return { now: lfgClick(a, b, Number(c), i.member.user.id, i.message) };
     if (kind === 'join' && a === 'apply') return { now: applyClick(i, env) };
     if (kind === 'join' && (a === 'yes' || a === 'no')) return decide(a === 'yes', b, i, env);

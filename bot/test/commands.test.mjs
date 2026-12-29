@@ -138,7 +138,7 @@ test('people see their own picks in green, in a private reply that updates in pl
   const calls = w.calls.length, shown = await ask(click('mine', member(ID.user, [ROLE['LFG Bosses'], ROLE.Baro, ID.officer])));
   assert.ok(shown.private);
   assert.deepEqual(green(shown), ['✓ Bosses', '✓ Baro sound']);
-  assert.ok(!w.calls.slice(calls).some(c => c.method !== 'GET'), 'looking changes nothing');
+  assert.ok(!w.calls.slice(calls).some(c => c.path.includes('/roles/')), 'looking changes nothing');
   assert.ok(shown.components.length <= 5 && shown.components.every(x => x.components.length <= 5));
   // from the shared message: a new private reply
   const on = await ask(click('role:LFG Relics', member(ID.user, [ROLE['LFG Bosses']]), { flags: 0 }));
@@ -148,6 +148,24 @@ test('people see their own picks in green, in a private reply that updates in pl
   const off = await ask(click('role:LFG Bosses', member(ID.user, [ROLE['LFG Relics'], ROLE['LFG Bosses']]), { flags: 64 }));
   assert.equal(off.type, 6);
   assert.deepEqual(green(off), ['✓ Relics']);
+});
+
+test('each person has at most one private role reply', async () => {
+  const removed = () => w.calls.filter(c => c.method === 'DELETE' && c.path.startsWith('/webhooks/')).map(c => c.path.split('/')[3]);
+  const press = (id, token, flags, who = '900000000000000301') => ask({ ...click(id, member(who), { flags }), token });
+  const start = removed().length;
+  await press('role:Baro', 'one', 0);
+  assert.equal(removed().length, start, 'nothing to replace yet');
+  await press('role:Sortie', 'two', 0);
+  assert.deepEqual(removed().slice(start), ['one']);
+  await press('role:Sortie', 'three', 64); // inside the reply: it changes in place
+  assert.deepEqual(removed().slice(start), ['one']);
+  await press('mine', 'other', 0, '900000000000000302');
+  assert.deepEqual(removed().slice(start), ['one'], 'someone else’s reply is left alone');
+  w.fail = (method, path) => (method === 'DELETE' && path.startsWith('/webhooks/') ? 404 : 0); // dismissed or too old
+  assert.match((await press('mine', 'four', 0)).content, /Your choices/);
+  w.fail = null;
+  assert.deepEqual(removed().slice(start), ['one', 'three']);
 });
 
 test('joining: a form, then Approve or Reject by an Officer', async () => {
