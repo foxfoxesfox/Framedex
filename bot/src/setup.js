@@ -1,5 +1,6 @@
 // /setup: creates the channels and roles named in config.js and posts the bot's standing messages.
-// Safe to run again: it only adds what's missing, updates its own messages, and never deletes anything.
+// Safe to run again: it only adds what's missing and updates its own messages. The only thing it deletes
+// is its own older messages in the channels where those stand.
 import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, MEMBER_ROLE, OFFICER_ROLES, PING_ROLES, RANKS, RANK_ASK_DAYS, RULES, SITE, START_RANK } from '../config.js';
 import { norm } from './framedex.js';
 import { EPHEMERAL, fit, getApp, getSetup, isAdmin, rest } from './discord.js';
@@ -12,12 +13,12 @@ const button = (custom_id, label, style = 2) => ({ type: 2, custom_id, label, st
 const rows = list => Array.from({ length: Math.ceil(list.length / 5) }, (_, n) => ({ type: 1, components: list.slice(n * 5, n * 5 + 5) }));
 
 const lfgPanel = () => ({
-  embeds: [{ title: 'Find a squad', color: 0xb78cff, description: `Press what you like to run. Each one opens its own channel and pings you when someone needs people. Press it again to turn it off.\n\n${LFG.map(k => `**${k.name}** · ${k.what}`).join('\n')}\n\n**Need people?** Tag the role in a message, like \`LF3 Archon Hunt @LFG Weeklies\`, or use \`/lfg\`.` }],
-  components: rows(LFG.map(k => button(`role:${k.role}`, k.name))),
+  embeds: [{ title: 'Find a squad', color: 0xb78cff, description: `Press what you like to run. Each one opens its own channel and pings you when someone needs people. Press it again to turn it off. **My picks** shows what you have on.\n\n${LFG.map(k => `**${k.name}** · ${k.what}`).join('\n')}\n\n**Need people?** Tag the role in a message, like \`LF3 Archon Hunt @LFG Weeklies\`, or use \`/lfg\`.` }],
+  components: rows([...LFG.map(k => button(`role:${k.role}`, k.name)), button('mine:lfg', 'My picks', 1)]),
 });
 export const alertsPanel = () => ({
-  embeds: [{ title: 'Alert pings', color: 0xff3d8b, description: `Everyone can read the alert channels, and they stay silent. Press an alert to be pinged for it, and again to stop.\n\n${Object.entries(PING_ROLES).map(([name, what]) => `**${name}** · ${what}`).join('\n')}` }],
-  components: rows(Object.keys(PING_ROLES).map(name => button(`role:${name}`, name))),
+  embeds: [{ title: 'Alert pings', color: 0xff3d8b, description: `Everyone can read the alert channels, and they stay silent. Press an alert to be pinged for it, and again to stop. **My picks** shows what you have on.\n\n${Object.entries(PING_ROLES).map(([name, what]) => `**${name}** · ${what}`).join('\n')}` }],
+  components: rows([...Object.keys(PING_ROLES).map(name => button(`role:${name}`, name)), button('mine:alerts', 'My picks', 1)]),
 });
 // lowest rank first, the way people climb them
 const howTo = r => (r.name === GUEST_ROLE ? 'where everyone starts, until their application is approved' : r.name === START_RANK ? 'as soon as you’re approved'
@@ -113,6 +114,18 @@ export async function buildServer(i, env) {
     });
   }
   await env.KV.put('panels', JSON.stringify(panels));
+  // older copies of those messages. On a run that creates a lot this waits, because of the 50 requests
+  if (made.length < 12) {
+    const old = [];
+    for (const { channel, id } of Object.values(panels)) {
+      const list = await step(`Old messages in <#${channel}>`, () => rest(env, 'GET', `/channels/${channel}/messages?limit=50`));
+      old.push(...(list || []).filter(m => m.author.id === app.id && m.id !== id).map(m => `/channels/${channel}/messages/${m.id}`));
+    }
+    let gone = 0;
+    for (const path of old.slice(0, 10)) await step('Old message', async () => { await rest(env, 'DELETE', path); gone++; });
+    if (gone) made.push(`a clean-up of ${gone} old ${gone === 1 ? 'message' : 'messages'}`);
+    if (old.length > 10) problems.push('There are more old messages of mine. Run `/setup` again to remove them.');
+  }
 
   // with "All Messages" as the server's default, an alert with sound would notify everyone instead of the people who chose it
   const server = await step('Notification settings', () => rest(env, 'GET', `/guilds/${guild}`));
@@ -124,7 +137,7 @@ export async function buildServer(i, env) {
   if (above.length) problems.push(`I can’t give out ${above.join(', ')} yet. In Server Settings → Roles, drag my role above ${above.length === 1 ? 'it' : 'them'}, but keep it below ${OFFICER_ROLES.at(-1)}.`);
 
   return say(fit([
-    made.length ? `**Created:** ${made.join(', ')}` : 'Everything was already there.',
+    made.length ? `**Done:** ${made.join(', ')}` : 'Everything was already there.',
     ...(problems.length ? ['', '**Still to do**', ...problems.map(p => `- ${p}`)] : ['Nothing left to do.']),
   ], 1900));
 }

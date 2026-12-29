@@ -228,29 +228,32 @@ function lfgClick(action, host, size, user, message) {
   return update(squad(title, ids.filter(id => id !== user), size));
 }
 
-// ---------- picks: one click turns a squad or an alert sound on or off ----------
+// ---------- picks: one click turns a squad or an alert on or off ----------
 async function rolesPanel(member, env) {
   const { roles } = await getSetup(env);
   return isOfficer(member, roles) ? alertsPanel() : whisper(`Only ${OFFICER_ROLES.join(' or ')} can post the alert buttons.`);
 }
-// a shared button looks the same to everyone, so a short private note says what changed and what's on, then removes itself
+// a click only changes the role: nothing is posted, unless it didn't work
 async function roleClick(name, i, env) {
-  const { roles, channels, guild } = await getSetup(env), kind = LFG.find(k => k.role === name);
-  const id = (kind || Object.hasOwn(PING_ROLES, name)) && roles[name];
-  if (!id) return whisper(`I can’t find the ${escMd(name)} role. Let an officer know.`);
-  const on = !i.member.roles.includes(id);
+  // not an ordinary reply: that would overwrite the panel everyone uses
+  const tell = content => fetch(`https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(whisper(content)),
+  });
   try {
-    await rest(env, on ? 'PUT' : 'DELETE', `/guilds/${guild}/members/${i.member.user.id}/roles/${id}`);
+    const { roles, guild } = await getSetup(env);
+    const id = (LFG.some(k => k.role === name) || Object.hasOwn(PING_ROLES, name)) && roles[name];
+    if (!id) return void await tell(`I can’t find the ${escMd(name)} role. Let an officer know.`);
+    await rest(env, i.member.roles.includes(id) ? 'DELETE' : 'PUT', `/guilds/${guild}/members/${i.member.user.id}/roles/${id}`);
   } catch (err) {
-    if (err.status !== 403) throw err;
-    return whisper('I’m not allowed to change that role. An admin needs to drag my role above it in Server Settings → Roles.');
+    console.error(err);
+    await tell(err.status === 403 ? 'I’m not allowed to change that role. An admin needs to drag my role above it in Server Settings → Roles.' : 'That didn’t work. Try again in a minute.');
   }
-  const has = role => (roles[role] === id ? on : i.member.roles.includes(roles[role]));
-  const list = kind ? LFG.filter(k => has(k.role)).map(k => k.name) : Object.keys(PING_ROLES).filter(has);
-  const said = kind
-    ? (on ? `✅ **${kind.name} is on.**${channels[name] ? ` You can now see <#${channels[name]}>.` : ''}` : `⬜ **${kind.name} is off**, and its channel is hidden.`)
-    : (on ? `✅ **${name} is on.** You’ll be pinged when it’s posted.` : `⬜ **${name} is off.** You’ll still see the posts, without a ping.`);
-  return { ...whisper(`${said}\n${kind ? 'Your squads' : 'Your alerts'}: ${list.join(', ') || 'none'}`), brief: true };
+}
+// a shared button looks the same to everyone, so "My picks" shows what's on, privately, and then removes itself
+async function myPicks(what, i, env) {
+  const { roles } = await getSetup(env), has = role => i.member.roles.includes(roles[role]);
+  const list = what === 'lfg' ? LFG.map(k => [k.name, has(k.role)]) : Object.keys(PING_ROLES).map(name => [name, has(name)]);
+  return { ...whisper(`**Your ${what === 'lfg' ? 'squads' : 'alerts'}**\n${list.map(([name, on]) => `${on ? '✅' : '⬜'} ${name}`).join('\n')}`), brief: true };
 }
 
 // ---------- relic wishlist: one key per person and relic, so two changes at once can't undo each other ----------
@@ -295,7 +298,8 @@ export async function route(i, env) {
   if (i.type === 5) return { later: () => formSent(i, env), ephemeral: true }; // the only form is the application
   if (i.type === 3) {
     const [kind, a, b, c] = i.data.custom_id.split(':');
-    if (kind === 'role') return { later: () => roleClick(a, i, env), ephemeral: true };
+    if (kind === 'role') return { update: true, later: () => roleClick(a, i, env) };
+    if (kind === 'mine') return { later: () => myPicks(a, i, env), ephemeral: true };
     if (kind === 'lfg') return { now: lfgClick(a, b, Number(c), i.member.user.id, i.message) };
     if (kind === 'join' && a === 'apply') return { now: applyClick(i, env) };
     if (kind === 'join' && (a === 'yes' || a === 'no')) return decide(a === 'yes', b, i, env);

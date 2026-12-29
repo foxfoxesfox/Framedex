@@ -34,7 +34,7 @@ export default {
   },
 };
 
-const BRIEF = 8000; // how long a short confirmation stays, in milliseconds
+const BRIEF = 8000; // how long a short reply stays, in milliseconds
 // fills in the reply that shows as "thinking…"
 async function answer(i, later, env) {
   let data;
@@ -42,6 +42,7 @@ async function answer(i, later, env) {
     console.error(err);
     data = { content: 'That didn’t work. Try again in a minute.' };
   }
+  if (!data) return; // nothing to say
   const { flags, brief, ...message } = data; // whether a reply is private was settled when it started
   const reply = `https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}/messages/@original`;
   const res = await fetch(reply, {

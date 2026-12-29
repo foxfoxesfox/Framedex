@@ -28,7 +28,7 @@ export const ROLE = { ...ids('920000000000000000', [...Object.keys(PING_ROLES), 
 
 // what Discord would hold: messages by id, plus a log of every call
 export function world() {
-  const w = { ws: sample(), wsDown: false, invited: true, channels: { ...CH }, parent: null, extra: [], roles: Object.entries(ROLE).map(([name, id]) => ({ id, name, position: 1 })), messages: new Map(), members: [], calls: [], replies: [], fail: null, next: 1 };
+  const w = { ws: sample(), wsDown: false, invited: true, channels: { ...CH }, parent: null, extra: [], roles: Object.entries(ROLE).map(([name, id]) => ({ id, name, position: 1 })), messages: new Map(), members: [], calls: [], replies: [], told: [], fail: null, next: 1 };
   globalThis.fetch = async (url, init = {}) => {
     const method = init.method || 'GET', body = init.body ? JSON.parse(init.body) : undefined;
     const ok = (data, status = 200) => new Response(status === 204 ? null : JSON.stringify(data), { status });
@@ -38,6 +38,7 @@ export function world() {
     const failed = w.fail?.(method, path);
     if (failed) return ok({ message: 'nope' }, failed);
     if (path.startsWith('/webhooks/') && method === 'DELETE') return ok(null, 204);
+    if (path.startsWith('/webhooks/') && method === 'POST') { checkMessage(body); w.told.push(body); return ok({}); }
     if (path.startsWith('/webhooks/')) { checkMessage(body); w.replies.push(body); return ok({}); }
     if (init.headers?.authorization !== 'Bot test.token') throw new Error('no bot token on ' + path);
     if (path === '/applications/@me') return ok({ id: ID.app, verify_key: rawKey });
@@ -69,6 +70,8 @@ export function world() {
     const who = path.match(/\/members\/(\d+)(?:\/roles\/(\d+))?$/), m1 = who && w.members.find(m => m.user.id === who[1]);
     if (who?.[2]) { if (m1) m1.roles = [...m1.roles.filter(r => r !== who[2]), ...(method === 'PUT' ? [who[2]] : [])]; return ok(null, 204); }
     if (who) { if (!m1) return ok({ message: 'Unknown Member' }, 404); if (method === 'PATCH') Object.assign(m1, body); return ok(m1); }
+    const inside = path.match(/^\/channels\/(\d+)\/messages\?limit=50$/);
+    if (inside) return ok([...w.messages.values()].filter(m => m.channel === inside[1]).map(m => ({ author: { id: ID.app }, ...m })));
     const m = path.match(/^\/channels\/(\d+)\/messages(?:\/(\d+))?$/);
     if (!m) throw new Error('unexpected call ' + method + ' ' + path);
     if (method === 'POST') { checkMessage(body); const id = String(930000000000000000n + BigInt(w.next++)); w.messages.set(id, { id, channel: m[1], ...body }); return ok({ id }); }
