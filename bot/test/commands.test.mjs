@@ -4,7 +4,7 @@ import { CH, ID, KV, NOW, ROLE, checkMessage, click, command, env, form, member,
 import worker from '../src/index.js';
 import { baroEmbed, item, relic, price } from '../src/commands.js';
 import { items, priced } from '../src/framedex.js';
-import { LFG } from '../config.js';
+import { LFG, RANKS } from '../config.js';
 
 const w = world(), kv = new KV(), e = env(kv), ctx = { waitUntil() {} };
 const ask = payload => send(worker, w, e, payload);
@@ -109,8 +109,8 @@ test('/lfg posts a squad that people can join, leave and close', async () => {
 const roleCalls = () => w.calls.filter(c => c.path.includes('/roles/'));
 const last = () => { const c = roleCalls().at(-1); return `${c.method} ${c.path.split('/').at(-1)}`; };
 
-test('/roles is for Officers and posts the alert buttons', async () => {
-  assert.match((await ask(command('roles'))).content, /Only Officers/);
+test('/roles is for officers and posts the alert buttons', async () => {
+  assert.match((await ask(command('roles'))).content, /Only Aeon or Emanator/);
   const panel = await ask(command('roles', [], member(ID.user, [ID.officer])));
   assert.deepEqual(panel.components.flatMap(x => x.components).map(b => b.label), ['Baro', 'Sortie', 'Archon Hunt', 'Arbitration', 'Steel Path']);
   assert.ok((await ask(command('roles', [], { ...member(), permissions: '8' }))).embeds, 'server admins too');
@@ -132,7 +132,7 @@ test('one click turns a squad or an alert on or off', async () => {
   assert.equal(last(), `DELETE ${ROLE.Baro}`);
 
   const before = roleCalls().length;
-  for (const bad of ['role:Officer', 'role:Warlord', 'role:Member', 'role:Guest', 'role:LFG', 'role:constructor']) await ask(click(bad));
+  for (const bad of ['role:Emanator', 'role:Aeon', 'role:Trailblazer', 'role:Member', 'role:Guest', 'role:LFG', 'role:constructor']) await ask(click(bad));
   assert.equal(roleCalls().length, before, 'no other role can be given out');
 });
 
@@ -151,7 +151,7 @@ test('the confirmation removes itself, but a problem stays readable', async () =
   assert.equal(removed(), start, 'other replies stay');
 });
 
-test('joining: a form, then Approve or Reject by an Officer', async () => {
+test('joining: a form, then Approve or Reject by an officer', async () => {
   const who = { ...member(ID.third), user: { id: ID.third, username: 'new_*tenno*' } }, officer = member(ID.user, [ID.officer]);
   const roleCalls = () => w.calls.filter(c => c.path.includes('/roles/')).map(c => `${c.method} ${c.path.split('/').at(-1)}`);
   const modal = await ask(click('join:apply', who));
@@ -169,7 +169,7 @@ test('joining: a form, then Approve or Reject by an Officer', async () => {
   const press = (m, label, by) => ask(click(m.components[0].components.find(b => b.label.startsWith(label)).custom_id, by, m));
 
   const before = roleCalls().length, denied = await press(post, 'Approve', member(ID.other));
-  assert.ok(denied.private && /Only Officers/.test(denied.content));
+  assert.ok(denied.private && /Only Aeon or Emanator/.test(denied.content));
   assert.equal(roleCalls().length, before, 'nobody else can let people in');
 
   const rejected = await press(post, 'Reject', officer);
@@ -179,7 +179,7 @@ test('joining: a form, then Approve or Reject by an Officer', async () => {
   assert.match((await ask(click('join:apply', who))).content, /wasn’t approved/);
 
   const approved = await press({ ...post, ...rejected }, 'Approve after all', officer);
-  assert.deepEqual(roleCalls().slice(-2), [`PUT ${ROLE.Member}`, `DELETE ${ROLE.Guest}`]);
+  assert.deepEqual(roleCalls().slice(-3), [`PUT ${ROLE.Member}`, `PUT ${ROLE.Trailblazer}`, `DELETE ${ROLE.Guest}`]);
   assert.deepEqual(approved.components, []);
   assert.equal(approved.embeds[0].fields.filter(f => f.name === 'Decision').length, 1);
   assert.match((await ask(click('join:apply', member(ID.third, [ROLE.Member])))).content, /already a member/);
@@ -201,7 +201,7 @@ test('/setup builds what’s missing from the server as it is today, and running
   w.extra = [{ id: '970000000000000000', name: 'Alerts', type: 4, permission_overwrites: alerts }];
   w.parent = '970000000000000000';
   w.channels = { welcome: '970000000000000001', baro: '970000000000000002', fissures: '970000000000000003', 'sortie-archon': old };
-  w.roles = [mine, { id: ID.officer, name: 'Officer', position: 9 }, { id: ROLE.Member, name: 'Member', position: 5 }, ...['Baro', 'Steel Path', 'Arbitration', 'LFG'].map((name, k) => ({ id: `98000000000000000${k}`, name, position: 1 }))];
+  w.roles = [mine, { id: ID.officer, name: 'Emanator', position: 9 }, { id: ROLE.Member, name: 'Member', position: 5 }, ...['Baro', 'Steel Path', 'Arbitration', 'LFG'].map((name, k) => ({ id: `98000000000000000${k}`, name, position: 1 }))];
 
   assert.match((await run({}, member(ID.user, [ID.officer]))).content, /Only server admins/);
   assert.match((await run({ app_permissions: '1024' })).content, /Manage Channels/);
@@ -213,7 +213,10 @@ test('/setup builds what’s missing from the server as it is today, and running
   w.notify = 1;
   assert.ok(w.calls.length - start < 45, `${w.calls.length - start} requests; the free plan allows 50`);
   assert.ok(r.private && /renamed from #sortie-archon/.test(r.content), r.content);
-  assert.match(r.content, /can’t give out Member yet/);
+  assert.match(r.content, /can’t give out Member[^.]* yet/);
+  assert.match(r.content, /There’s no Aeon role/);
+  assert.ok(!w.roles.some(x => x.name === 'Aeon'), 'a rank with power is never created');
+  assert.match(r.content, /once more to add the ranks/);
   assert.equal(w.channels.sortie, old);
   const get = name => w.extra.find(c => c.name === name);
   const can = (c, id) => { const o = c.permission_overwrites.find(x => x.id === id); return { view: !!(o?.allow & 1024), hidden: !!(o?.deny & 1024), send: !!(o?.allow & 2048) }; };
@@ -231,12 +234,23 @@ test('/setup builds what’s missing from the server as it is today, and running
   assert.equal(get('alerts-setup').parent_id, w.parent);
   assert.match(all(w.posts('welcome')[0]), /Apply to join/);
 
+  // the second run adds the ranks: titles only, in order, right under the bot's own role
+  Object.assign(mine, { position: 60 });
+  w.roles.find(x => x.name === 'Emanator').position = 90;
+  assert.match((await run()).content, /@Arbiter.*@Passenger/);
+  const by = name => w.roles.find(x => x.name === name), titles = RANKS.slice(2);
+  for (const { name, color } of titles) assert.deepEqual([by(name).permissions, by(name).color, by(name).hoist, by(name).mentionable], ['0', color, true, false]);
+  const sorted = w.roles.filter(x => x.position < 60).sort((a, b) => b.position - a.position).map(x => x.name);
+  assert.deepEqual(sorted.slice(0, titles.length), titles.map(t => t.name));
+  assert.equal(sorted[titles.length], 'Member');
+  assert.ok(!w.calls.some(c => c.method === 'PATCH' && c.path.endsWith('/roles') && c.body.some(x => x.id === mine.id || x.id === ID.officer)), 'roles above the bot are left alone');
+
   // #welcome is read-only until someone lets the bot post there
   w.fail = (method, path) => (path.startsWith(`/channels/${w.channels.welcome}/messages`) ? 403 : 0);
   assert.match((await run()).content, new RegExp(`can’t post in <#${w.channels.welcome}>[^\\n]*Send Messages`));
   w.fail = null;
 
-  mine.position = 6;
+  w.roles.push({ id: ROLE.Aeon, name: 'Aeon', position: 95 });
   const counts = () => [w.extra.length, w.roles.length, w.posts('welcome').length, w.posts('lfg-roles').length, w.posts('alerts-setup').length], was = counts(), again = await run();
   assert.match(again.content, /already there[\s\S]*Nothing left to do/);
   assert.deepEqual(counts(), was);

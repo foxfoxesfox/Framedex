@@ -56,7 +56,7 @@ warframe.market refuses requests from Cloudflare (403), both from the Pages buil
 | `/baro` | When Baro is here and what he sells |
 | `/lfg` | Posts a squad in the channel for that kind of run, with Join, Leave and Close buttons, and pings its role |
 | `/wish add`, `/wish remove`, `/wish list` | A relic list per person, with a ping when a fissure opens for one of them |
-| `/roles` | Officers only: posts the alert buttons from #alerts-setup in another channel |
+| `/roles` | Aeon and Emanator only: posts the alert buttons from #alerts-setup in another channel |
 | `/setup` | Admins only: creates the bot's channels and roles and posts its messages. Safe to run again |
 
 Every 5 minutes it also checks the game and posts what's new, one channel per alert:
@@ -71,7 +71,9 @@ Alerts are silent by default. People who want a ping press that alert's button i
 
 **Squads.** People press buttons in #lfg-roles to pick what they like to run. Each one gives them a role, which opens its hidden channel, such as #lfg-relics; pressing it again hides the channel. A private note confirms each click, lists what's on, and removes itself after a few seconds. Anyone can tag these roles in a message, like `LF3 Archon Hunt @LFG Weeklies`, or use `/lfg`. The server owner and admins always see every channel.
 
-**Joining.** Newcomers see only #welcome and #announcements. They read the rules, press **Apply to join** and give their Warframe name. The application lands in #applications, where an Officer clicks **Approve** (gives Member) or **Reject** (gives Guest).
+**Joining.** Newcomers see only #welcome and #announcements. They read the rules, press **Apply to join** and give their Warframe name. The application lands in #applications, where an Aeon or Emanator clicks **Approve** (gives Member and Trailblazer) or **Reject** (gives Guest).
+
+**Ranks.** The roles match the clan's ranks in the game: Aeon, Emanator, Arbiter, Pathstrider, Navigator, Memokeeper, Ranger, Trailblazer and Passenger. Only Aeon and Emanator can do more; the rest are coloured titles. Member is what opens the clan channels, so it stays on whatever someone's rank is. The names and colours are in `bot/config.js`.
 
 Channel names, role names, squad types, the rules and how often it pings are in `bot/config.js`.
 
@@ -109,7 +111,7 @@ You need one secret, the bot token. Treat it like a password: it goes from Disco
 **5. Let it into the private channels**
 
 1. In Discord, right-click the **Alerts** category → **Edit Category** → **Permissions** → add the bot's role, and allow **View Channel**, **Send Messages** and **Embed Links**. In #welcome's own permissions, allow the bot's role **Send Messages**.
-2. In **Server Settings** → **Roles**, drag the bot's role to just below Officer. Discord only lets a bot give out roles below its own.
+2. In **Server Settings** → **Roles**, drag the bot's role to just below Emanator. Discord only lets a bot give out roles below its own.
 3. In the same place, open the bot's role and turn on **Manage Channels**. It needs that only for `/setup`, so you can turn it off again afterwards.
 
 **6. Connect the commands**

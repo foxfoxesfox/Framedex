@@ -29,7 +29,7 @@ export const LFG = [
 ].map(k => ({ ...k, role: `LFG ${k.name}`, channel: `lfg-${k.name.toLowerCase().replace(/ /g, '-')}` }));
 
 // joining: approved people get the first role, rejected ones the second
-export const MEMBER_ROLE = 'Member';
+export const MEMBER_ROLE = 'Member'; // opens the clan channels, whatever someone's rank is
 export const GUEST_ROLE = 'Guest';
 export const REAPPLY_HOURS = 24; // how long someone rejected waits before applying again
 // shown in #welcome; run /setup after changing them
@@ -49,8 +49,22 @@ export const PING_ROLES = {
   Arbitration: 'the new Arbitration, every hour',
   'Steel Path': 'a new Steel Path Omnia fissure',
 };
+// the clan's ranks, named as in the game, highest first. They're titles: only the ones in OFFICER_ROLES can do more.
+// /setup creates the others, in this order
+export const RANKS = [
+  { name: 'Aeon', color: 0xffd23f },
+  { name: 'Emanator', color: 0xff3d8b },
+  { name: 'Arbiter', color: 0xff9f43 },
+  { name: 'Pathstrider', color: 0xb78cff },
+  { name: 'Navigator', color: 0x2de2e6 },
+  { name: 'Memokeeper', color: 0xf4b6c2 },
+  { name: 'Ranger', color: 0x8be04e },
+  { name: 'Trailblazer', color: 0x4fa3ff },
+  { name: 'Passenger', color: 0x8a849c },
+];
+export const START_RANK = 'Trailblazer'; // what someone gets when they're approved
 // who may decide on applications and use /roles (server admins always can)
-export const OFFICER_ROLES = ['Officer', 'Warlord'];
+export const OFFICER_ROLES = ['Aeon', 'Emanator'];
 
 // Steel Path fissures open all day long, so only these tiers ping, and at most once per this many hours
 export const STEEL_PATH_TIERS = ['Omnia'];

@@ -1,6 +1,6 @@
 // /setup: creates the channels and roles named in config.js and posts the bot's standing messages.
 // Safe to run again: it only adds what's missing, updates its own messages, and never deletes anything.
-import { CHANNELS, GUEST_ROLE, LFG, MEMBER_ROLE, OFFICER_ROLES, PING_ROLES, RULES, SITE } from '../config.js';
+import { CHANNELS, GUEST_ROLE, LFG, MEMBER_ROLE, OFFICER_ROLES, PING_ROLES, RANKS, RULES, SITE } from '../config.js';
 import { norm } from './framedex.js';
 import { EPHEMERAL, fit, getApp, getSetup, isAdmin, rest } from './discord.js';
 
@@ -19,7 +19,7 @@ export const alertsPanel = () => ({
   components: rows(Object.keys(PING_ROLES).map(name => button(`role:${name}`, name))),
 });
 export const joinPanel = () => ({
-  embeds: [{ title: 'Welcome to Planarcadia', color: 0xff3d8b, description: `Insert coin, Tenno.\n\n**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\n**Framedex**\nOur fan-made Warframe wiki and helper: ${SITE}\n\n**Joining**\nPress the button and tell us your Warframe name. An Officer looks at every application, and the clan channels open once you’re approved.` }],
+  embeds: [{ title: 'Welcome to Planarcadia', color: 0xff3d8b, description: `Insert coin, Tenno.\n\n**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\n**Framedex**\nOur fan-made Warframe wiki and helper: ${SITE}\n\n**Joining**\nPress the button and tell us your Warframe name. An officer looks at every application, and the clan channels open once you’re approved.` }],
   components: rows([button('join:apply', 'Apply to join', 3)]),
 });
 
@@ -35,10 +35,18 @@ export async function buildServer(i, env) {
   const role = name => roles.find(r => norm(r.name) === norm(name));
   const channel = (name, category = false) => channels.find(c => (category ? c.type === 4 : c.type === 0 || c.type === 5) && norm(c.name) === norm(name));
 
-  for (const [name, mentionable] of [[GUEST_ROLE, false], ...Object.keys(PING_ROLES).map(n => [n, true]), ...LFG.map(k => [k.role, true])]) {
-    if (role(name)) continue;
-    await step(`@${name}`, async () => { roles.push(await rest(env, 'POST', `/guilds/${guild}/roles`, { name, permissions: '0', mentionable })); made.push(`@${name}`); });
+  // ranks that are only a title. The ones with power are never created here, because a new role of that name would get it
+  const titles = RANKS.filter(r => !OFFICER_ROLES.includes(r.name)), newTitles = titles.filter(r => !role(r.name));
+  const missing = [{ name: GUEST_ROLE, mentionable: false }, ...Object.keys(PING_ROLES).map(name => ({ name, mentionable: true })), ...LFG.map(k => ({ name: k.role, mentionable: true }))].filter(r => !role(r.name));
+  // a brand-new server needs so much that the ranks wait for a second run: the free plan allows 50 requests at a time
+  const later = newTitles.length && missing.length > 6;
+  if (later) problems.push('That was a lot to create at once. Run `/setup` once more to add the ranks.');
+  else missing.push(...newTitles.map(r => ({ ...r, hoist: true, mentionable: false })));
+  for (const more of missing) {
+    await step(`@${more.name}`, async () => { roles.push(await rest(env, 'POST', `/guilds/${guild}/roles`, { ...more, permissions: '0' })); made.push(`@${more.name}`); });
   }
+  for (const name of OFFICER_ROLES) if (!role(name)) problems.push(`There’s no ${name} role. Rename the one your officers have in Server Settings → Roles, so I know who can approve people.`);
+  if (newTitles.length && !later) await step('Rank order', () => orderRanks(env, guild, app.id, titles.map(r => r.name), roles));
 
   const allow = (id, type, yes, no = 0) => ({ id, type, allow: String(yes), deny: String(no) });
   const me = allow(app.id, 1, VIEW | SEND | EMBED);
@@ -81,7 +89,7 @@ export async function buildServer(i, env) {
     }
   }
 
-  // applications: Officers only. The Staff category is hidden from the bot, so this may land outside it
+  // applications: officers only. The Staff category is hidden from the bot, so this may land outside it
   await create(CHANNELS.applications, { parent_id: channel('Staff', true)?.id, permission_overwrites: [everyone(VIEW), ...officers(VIEW | SEND), me] });
   if (!channel(CHANNELS.welcome)) problems.push(`I can’t see #${CHANNELS.welcome}, so I didn’t post the application button.`);
 
@@ -102,13 +110,25 @@ export async function buildServer(i, env) {
 
   // Discord only lets a bot give out roles below its own
   const mine = roles.find(r => r.tags?.bot_id === app.id);
-  const above = [MEMBER_ROLE, GUEST_ROLE, ...Object.keys(PING_ROLES), ...LFG.map(k => k.role)].filter(n => mine && role(n)?.position > mine.position);
-  if (above.length) problems.push(`I can’t give out ${above.join(', ')} yet. In Server Settings → Roles, drag my role above ${above.length === 1 ? 'it' : 'them'}, but keep it below Officer.`);
+  const above = [MEMBER_ROLE, GUEST_ROLE, ...titles.map(r => r.name), ...Object.keys(PING_ROLES), ...LFG.map(k => k.role)].filter(n => mine && role(n)?.position > mine.position);
+  if (above.length) problems.push(`I can’t give out ${above.join(', ')} yet. In Server Settings → Roles, drag my role above ${above.length === 1 ? 'it' : 'them'}, but keep it below ${OFFICER_ROLES.at(-1)}.`);
 
   return say(fit([
     made.length ? `**Created:** ${made.join(', ')}` : 'Everything was already there.',
     ...(problems.length ? ['', '**Still to do**', ...problems.map(p => `- ${p}`)] : ['Nothing left to do.']),
   ], 1900));
+}
+
+// new roles start at the bottom, but a name takes the colour of its highest role, so ranks go right under the bot's own role
+async function orderRanks(env, guild, me, names, roles) {
+  const now = await rest(env, 'GET', `/guilds/${guild}/roles`), top = now.find(r => r.tags?.bot_id === me);
+  if (!top) return;
+  // lowest first; on equal positions the newer role is lower
+  const below = now.filter(r => r.id !== guild && r.position < top.position).sort((a, b) => a.position - b.position || (a.id < b.id ? 1 : -1));
+  const ranks = names.map(n => below.find(r => norm(r.name) === norm(n))).filter(Boolean).reverse();
+  if (!ranks.length) return;
+  const order = [...below.filter(r => !ranks.includes(r)), ...ranks];
+  roles.splice(0, roles.length, ...await rest(env, 'PATCH', `/guilds/${guild}/roles`, order.map(({ id }, n) => ({ id, position: n + 1 }))));
 }
 
 // one standing message per panel: changed in place, or posted again if someone deleted it

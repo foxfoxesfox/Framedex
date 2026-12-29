@@ -1,5 +1,5 @@
 // Slash commands, their autocomplete, and the buttons under the bot's messages.
-import { LFG, PING_ROLES, SITE, WISH_HOURS, WISH_MAX } from '../config.js';
+import { LFG, OFFICER_ROLES, PING_ROLES, SITE, WISH_HOURS, WISH_MAX } from '../config.js';
 import {
   REFINES, baroHere, byId, farm, farmRoute, findByName, fisMission, fisWhere, fmt, howToGet, isFounders, isOwnBlueprint, itemURL, link, liveSources, loadWorld,
   norm, openCount, openFissures, openFor, partOf, plat, priceDay, pricedBySlug, prices, rankedRelics, relicTier, relicValue, rewardDucats, rewardPlat, rewardRarity, search, searchPriced, setVsParts,
@@ -230,19 +230,19 @@ function lfgClick(action, host, size, user, message) {
 // ---------- picks: one click turns a squad or an alert sound on or off ----------
 async function rolesPanel(member, env) {
   const { roles } = await getSetup(env);
-  return isOfficer(member, roles) ? alertsPanel() : whisper('Only Officers can post the alert buttons.');
+  return isOfficer(member, roles) ? alertsPanel() : whisper(`Only ${OFFICER_ROLES.join(' or ')} can post the alert buttons.`);
 }
 // a shared button looks the same to everyone, so a short private note says what changed and what's on, then removes itself
 async function roleClick(name, i, env) {
   const { roles, channels, guild } = await getSetup(env), kind = LFG.find(k => k.role === name);
   const id = (kind || Object.hasOwn(PING_ROLES, name)) && roles[name];
-  if (!id) return whisper(`I can’t find the ${escMd(name)} role. Let an Officer know.`);
+  if (!id) return whisper(`I can’t find the ${escMd(name)} role. Let an officer know.`);
   const on = !i.member.roles.includes(id);
   try {
     await rest(env, on ? 'PUT' : 'DELETE', `/guilds/${guild}/members/${i.member.user.id}/roles/${id}`);
   } catch (err) {
     if (err.status !== 403) throw err;
-    return whisper('I’m not allowed to change that role. An Officer needs to drag my role above it in Server Settings → Roles.');
+    return whisper('I’m not allowed to change that role. An admin needs to drag my role above it in Server Settings → Roles.');
   }
   const has = role => (roles[role] === id ? on : i.member.roles.includes(roles[role]));
   const list = kind ? LFG.filter(k => has(k.role)).map(k => k.name) : Object.keys(PING_ROLES).filter(has);

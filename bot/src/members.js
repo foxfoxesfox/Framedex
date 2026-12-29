@@ -1,5 +1,5 @@
-// Joining: a newcomer presses Apply in #welcome and fills in a form, and an Officer approves or rejects it with one click.
-import { GUEST_ROLE, MEMBER_ROLE, REAPPLY_HOURS } from '../config.js';
+// Joining: a newcomer presses Apply in #welcome and fills in a form, and an officer approves or rejects it with one click.
+import { GUEST_ROLE, MEMBER_ROLE, OFFICER_ROLES, REAPPLY_HOURS, START_RANK } from '../config.js';
 import { EPHEMERAL, escMd, getSetup, isOfficer, rest, ts } from './discord.js';
 
 const say = content => ({ content, flags: EPHEMERAL });
@@ -12,7 +12,7 @@ async function blocked(i, env) {
   const { roles } = await getSetup(env);
   if (i.member.roles.includes(roles[MEMBER_ROLE])) return 'You’re already a member.';
   const note = await env.KV.get(`apply:${i.member.user.id}`);
-  if (note === 'waiting') return 'Your application is in. An Officer will look at it soon.';
+  if (note === 'waiting') return 'Your application is in. An officer will look at it soon.';
   if (note === 'rejected') return `Your last application wasn’t approved. You can apply again ${REAPPLY_HOURS} hours after it was turned down.`;
   return null;
 }
@@ -32,7 +32,7 @@ export async function formSent(i, env) {
   const no = await blocked(i, env);
   if (no) return say(no);
   const { channels } = await getSetup(env), user = i.member.user;
-  if (!channels.applications) return say('Applications aren’t set up yet. Please message an Officer.');
+  if (!channels.applications) return say('Applications aren’t set up yet. Please message an officer.');
   const answer = Object.fromEntries((i.data.components || []).map(c => [c.component?.custom_id, c.component?.value ?? c.component?.values]));
   const name = String(answer.name || '').trim(), note = String(answer.note || '').trim();
   if (!name || !answer.rules?.includes('yes')) return say('Fill in your Warframe name and agree to the rules, then try again.');
@@ -47,22 +47,23 @@ export async function formSent(i, env) {
     ] }],
   });
   await env.KV.put(`apply:${user.id}`, 'waiting', { expirationTtl: 7 * DAY });
-  return say('Sent. An Officer will look at it, and the clan channels show up once you’re approved.');
+  return say('Sent. An officer will look at it, and the clan channels show up once you’re approved.');
 }
 
-// an Officer's click. The answer replaces the application message, so everyone in the channel sees who decided what
+// an officer's click. The answer replaces the application message, so everyone in the channel sees who decided what
 export async function decide(yes, user, i, env) {
   const { roles, guild } = await getSetup(env);
-  if (!isOfficer(i.member, roles)) return { now: { type: 4, data: say('Only Officers can decide this.') } };
+  if (!isOfficer(i.member, roles)) return { now: { type: 4, data: say(`Only ${OFFICER_ROLES.join(' or ')} can decide this.`) } };
   return { update: true, later: async () => {
     const give = yes ? MEMBER_ROLE : GUEST_ROLE, take = yes ? GUEST_ROLE : MEMBER_ROLE;
     if (!roles[give]) return { content: `I can’t find the ${give} role. An admin can run \`/setup\`.` };
     let result = `${yes ? 'Approved' : 'Rejected'} by <@${i.member.user.id}> ${ts(Date.now())}`, left = false;
     try {
       await rest(env, 'PUT', `/guilds/${guild}/members/${user}/roles/${roles[give]}`);
+      if (yes && roles[START_RANK]) await rest(env, 'PUT', `/guilds/${guild}/members/${user}/roles/${roles[START_RANK]}`);
       if (roles[take]) await rest(env, 'DELETE', `/guilds/${guild}/members/${user}/roles/${roles[take]}`);
     } catch (err) {
-      if (err.status === 403) return { content: `I’m not allowed to change the ${MEMBER_ROLE} or ${GUEST_ROLE} role. Drag my role above them in Server Settings → Roles, then click again.` };
+      if (err.status === 403) return { content: `I’m not allowed to change the ${MEMBER_ROLE}, ${START_RANK} or ${GUEST_ROLE} role. Drag my role above them in Server Settings → Roles, then click again.` };
       if (err.status !== 404) throw err;
       left = true;
       result = 'They left the server before this was decided.';

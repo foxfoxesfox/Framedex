@@ -1,6 +1,6 @@
 // Talking to Discord: checking that requests really come from it, calling its REST API,
 // and finding the server, channels and roles by name.
-import { CHANNELS, GUEST_ROLE, GUILD, LFG, MEMBER_ROLE, OFFICER_ROLES, PING_ROLES } from '../config.js';
+import { CHANNELS, GUEST_ROLE, GUILD, LFG, MEMBER_ROLE, OFFICER_ROLES, PING_ROLES, START_RANK } from '../config.js';
 import { norm } from './framedex.js';
 
 const API = 'https://discord.com/api/v10';
@@ -59,7 +59,7 @@ export async function getSetup(env, refresh = false, force = false) {
       const c = channels.find(c => (c.type === 0 || c.type === 5) && norm(c.name) === norm(name));
       if (c) setup.channels[k] = c.id; else setup.missing.push(`#${name}`);
     }
-    for (const name of [MEMBER_ROLE, GUEST_ROLE, ...Object.keys(PING_ROLES), ...LFG.map(k => k.role), ...OFFICER_ROLES]) {
+    for (const name of [MEMBER_ROLE, GUEST_ROLE, START_RANK, ...Object.keys(PING_ROLES), ...LFG.map(k => k.role), ...OFFICER_ROLES]) {
       const r = roles.find(r => norm(r.name) === norm(name));
       if (r) setup.roles[name] = r.id; else setup.missing.push(`@${name}`);
     }

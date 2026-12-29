@@ -24,7 +24,7 @@ export class KV {
 export const ID = { guild: '900000000000000001', app: '900000000000000002', officer: '900000000000000101', user: '900000000000000201', other: '900000000000000202', third: '900000000000000203' };
 const ids = (start, names) => Object.fromEntries(names.map((n, k) => [n, String(BigInt(start) + BigInt(k + 1))]));
 export const CH = ids('910000000000000000', ['baro', 'fissures', 'sortie', 'archon-hunt', 'arbitration', 'welcome', 'applications', 'alerts-setup', 'lfg-roles', ...LFG.map(k => k.channel)]);
-export const ROLE = { ...ids('920000000000000000', [...Object.keys(PING_ROLES), 'Warlord', 'Member', 'Guest', ...LFG.map(k => k.role)]), Officer: ID.officer };
+export const ROLE = { ...ids('920000000000000000', [...Object.keys(PING_ROLES), 'Aeon', 'Member', 'Guest', 'Trailblazer', ...LFG.map(k => k.role)]), Emanator: ID.officer };
 
 // what Discord would hold: messages by id, plus a log of every call
 export function world() {
@@ -52,6 +52,7 @@ export function world() {
     }
     if (path === `/guilds/${ID.guild}/roles`) {
       if (method === 'GET') return ok(w.roles);
+      if (method === 'PATCH') { for (const { id, position } of body) w.roles.find(r => r.id === id).position = position; return ok(w.roles); }
       const r = { id: String(950000000000000000n + BigInt(w.next++)), position: 1, ...body };
       w.roles.push(r);
       return ok(r);
