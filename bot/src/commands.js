@@ -71,7 +71,7 @@ function setField(it) {
 // where to farm a resource, best spots first (the site ranks them)
 function farmField(f) {
   if (!f?.spots?.length) return null;
-  const spots = f.spots.slice(0, 3).map(s => `**${s.n}**, ${s.planet} · ${s.ds != null ? 'Dark Sector ' : ''}${s.type}${s.enemy ? ` · ${s.enemy}` : ''}${s.lo != null ? ` · level ${s.lo}–${s.hi}` : ''}${s.ds ? ` · +${s.ds}% resources` : ''}`);
+  const spots = f.spots.slice(0, 3).map(s => `**${s.n}**, ${s.planet} · ${s.ds != null ? 'Dark Sector ' : ''}${s.type}${s.enemy ? ` · ${s.enemy}` : ''}${s.lo != null ? ` · level ${s.lo}–${s.hi}` : ''}${s.ds ? ` · +${s.ds}% drop rate` : ''}`);
   return { name: 'Best places to farm', value: fit(spots) };
 }
 
@@ -89,7 +89,7 @@ export async function item(value) {
   else if (it.drops?.length) fields.push({ name: 'Best sources', value: fit(sortDrops(it.drops, tiers).slice(0, 5).map(d => dropLine(d, tiers))) });
   const farm = farmField(it.farm);
   if (farm) fields.push(farm);
-  if (it.farm?.enemies?.length) fields.push({ name: 'Dropped by', value: fit(it.farm.enemies.slice(0, 4).map(([n, ch]) => `${n}${ch != null ? ` ${ch}%` : ''}`)) });
+  if (it.farm?.enemies?.length) fields.push({ name: 'Dropped by (chance per kill or container)', value: fit(it.farm.enemies.slice(0, 4).map(([n, ch]) => `${n}${ch != null ? ` ${ch}%` : ''}`)) });
   // like the site: a farmable resource leads with its planets, and its recipe matters only when the blueprint has a known source
   const bpKnown = it.parts?.some(p => isOwnBlueprint(it, p) && p.drops?.length) || it.bpDrops?.length || it.build?.bp;
   const craft = it.parts?.length && !(it.farm?.planets?.length && !bpKnown);

@@ -59,7 +59,7 @@ async function statusPage(env) {
       lines.push(`Server: ${setup?.guild ? 'found' : 'not found yet. Invite the bot with the link below, then wait up to 5 minutes.'}`);
       if (!setup?.guild) lines.push(await getApp(env).then(a => `https://discord.com/oauth2/authorize?client_id=${a.id}&scope=bot+applications.commands&permissions=${PERMISSIONS}`, () => ''));
       lines.push(`Commands: ${state.commands ? 'registered' : 'not registered yet'}`);
-      if (setup?.guild && setup.missing.length) lines.push(`Not found by name: ${setup.missing.join(', ')}`);
+      if (setup?.guild && setup.missing.length) lines.push(`Not found by name: ${setup.missing.join(', ')}`, 'If a channel does have that name, the bot can’t see it: allow View Channel, Send Messages and Embed Links for the bot’s role there.');
       lines.push(...(state.problems.length ? ['', 'Problems in the last check:', ...state.problems.map(p => `- ${p}`)] : ['Last check: no problems']));
     }
   }

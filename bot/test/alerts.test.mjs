@@ -144,6 +144,19 @@ test('a missing channel or a down service is reported, and the rest still works'
   assert.ok(kv.data.has('state'));
 });
 
+test('channels the bot can’t see yet are named, and it posts once it can', async () => {
+  const { w, e } = start();
+  w.channels = {}; // Discord leaves out channels the bot has no View Channel permission for
+  let s = await run(e);
+  assert.equal(w.messages.size, 0);
+  assert.ok(s.problems.includes('Fissure board: #fissures not found'), s.problems.join('\n'));
+  assert.match(await (await worker.fetch(new Request('https://bot.test/'), e, {})).text(), /allow View Channel/);
+  w.channels = { ...CH };
+  s = await run(e);
+  assert.deepEqual(s.problems, []);
+  assert.equal(w.posts('fissures').length, 1);
+});
+
 test('before the bot is invited it waits, then sets itself up', async () => {
   const { w, kv, e } = start();
   assert.match(await (await worker.fetch(new Request('https://bot.test/'), { KV: kv }, {})).text(), /Bot token: missing/);

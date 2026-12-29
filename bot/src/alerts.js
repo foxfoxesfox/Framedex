@@ -118,7 +118,7 @@ export function boardMessage(ws) {
 async function board(env, ws, state, setup, post) {
   const message = boardMessage(ws), hash = JSON.stringify(message).split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
   const channel = setup.channels.fissures;
-  if (state.board?.channel === channel && state.board.hash === hash) return;
+  if (state.board && state.board.channel === channel && state.board.hash === hash) return;
   if (state.board && state.board.channel === channel) {
     try {
       await rest(env, 'PATCH', `/channels/${channel}/messages/${state.board.id}`, message);
