@@ -75,7 +75,7 @@ Alerts are silent by default. People who want a ping press that alert's button i
 
 **Ranks.** The roles match the clan's ranks in the game: Aeon, Emanator, Arbiter, Pathstrider, Navigator, Memokeeper, Ranger, Trailblazer and Guest. Only Aeon and Emanator can do more; the rest are coloured titles. Member is what opens the clan channels, so it stays on whatever someone's rank is.
 
-Once a day the bot promotes members by how long they've been in the server: Ranger after 14 days, Memokeeper after 30, Navigator after 60 and Pathstrider after 90. It says so in #applications, because the rank in Warframe has to be changed by hand. It never moves anyone down, and never changes Guests, Arbiters, Emanators or Aeons. To pause someone, give them Guest. The names, colours and days are in `bot/config.js`.
+Newcomers get Guest within 5 minutes of joining, and Trailblazer when they're approved. After 6 months in the server the bot asks in #applications whether to make someone Ranger, after 1 year Memokeeper, 2 years Navigator and 3 years Pathstrider. An Aeon or Emanator looks at their contributions and clicks **Promote** or **Not yet** (it asks again after 30 days). The rank in Warframe has to be changed by hand. The bot never moves anyone down. To put someone on hold, give them Guest. #ranks explains all this to members; `/setup` posts it. The names, colours, times and the list of contributions are in `bot/config.js`.
 
 Channel names, role names, squad types, the rules and how often it pings are in `bot/config.js`.
 

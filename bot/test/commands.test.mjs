@@ -232,6 +232,9 @@ test('/setup builds what’s missing from the server as it is today, and running
   assert.deepEqual(w.posts('lfg-roles')[0].components.map(x => x.components.length), [5, 3]);
   assert.deepEqual(w.posts('alerts-setup')[0].components.map(x => x.components.length), [5]);
   assert.equal(get('alerts-setup').parent_id, w.parent);
+  const guide = w.posts('ranks')[0].embeds[0].description;
+  assert.match(guide, /\*\*Guest\*\* · where everyone starts[\s\S]*\*\*Ranger\*\* · 6 months[\s\S]*\*\*Memokeeper\*\* · 1 year [\s\S]*\*\*Navigator\*\* · 2 years[\s\S]*\*\*Pathstrider\*\* · 3 years[\s\S]*\*\*Emanator\*\* · chosen by the Aeon\n\*\*Aeon\*\* · the clan’s founder/);
+  assert.deepEqual(get('ranks').permission_overwrites.map(o => [o.id, o.allow, o.deny]), [[ID.guild, '0', '2048'], [ID.app, '19456', '0']], 'everyone reads, only the bot writes');
   assert.match(all(w.posts('welcome')[0]), /Apply to join/);
 
   // the second run adds the ranks: titles only, in order, right under the bot's own role

@@ -1,8 +1,9 @@
 // /setup: creates the channels and roles named in config.js and posts the bot's standing messages.
 // Safe to run again: it only adds what's missing, updates its own messages, and never deletes anything.
-import { CHANNELS, LFG, MEMBER_ROLE, OFFICER_ROLES, PING_ROLES, RANKS, RULES, SITE } from '../config.js';
+import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, MEMBER_ROLE, OFFICER_ROLES, PING_ROLES, RANKS, RANK_ASK_DAYS, RULES, SITE, START_RANK } from '../config.js';
 import { norm } from './framedex.js';
 import { EPHEMERAL, fit, getApp, getSetup, isAdmin, rest } from './discord.js';
+import { span } from './ranks.js';
 
 const VIEW = 1 << 10, SEND = 1 << 11, EMBED = 1 << 14, MANAGE_CHANNELS = 1n << 4n;
 const say = content => ({ content, flags: EPHEMERAL });
@@ -17,6 +18,12 @@ const lfgPanel = () => ({
 export const alertsPanel = () => ({
   embeds: [{ title: 'Alert pings', color: 0xff3d8b, description: `Everyone can read the alert channels, and they stay silent. Press an alert to be pinged for it, and again to stop.\n\n${Object.entries(PING_ROLES).map(([name, what]) => `**${name}** · ${what}`).join('\n')}` }],
   components: rows(Object.keys(PING_ROLES).map(name => button(`role:${name}`, name))),
+});
+// lowest rank first, the way people climb them
+const howTo = r => (r.name === GUEST_ROLE ? 'where everyone starts, until their application is approved' : r.name === START_RANK ? 'as soon as you’re approved'
+  : r.months ? `${span(r.months)} in this server, plus contributions` : r === RANKS[0] ? 'the clan’s founder' : `chosen by the ${RANKS[0].name}`);
+export const ranksPanel = () => ({
+  embeds: [{ title: 'How to rank up', color: RANKS[0].color, description: `Ranks come from your time here and what you do for the clan. They’re the same in Discord and in Warframe.\n\n${RANKS.toReversed().map(r => `**${r.name}** · ${howTo(r)}`).join('\n')}\n\n**What counts as contributing**\n${CONTRIBUTIONS.map(c => `- ${c}`).join('\n')}\n\n**How it works**\nYou don’t have to ask. When you’ve been here long enough, the officers get a reminder and look at what you’ve contributed. If it’s not yet, they look again about ${RANK_ASK_DAYS} days later. Leaving the server starts your time over.` }],
 });
 export const joinPanel = () => ({
   embeds: [{ title: 'Welcome to Planarcadia', color: 0xff3d8b, description: `Insert coin, Tenno.\n\n**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\n**Framedex**\nOur fan-made Warframe wiki and helper: ${SITE}\n\n**Joining**\nPress the button and tell us your Warframe name. An officer looks at every application, and the clan channels open once you’re approved.` }],
@@ -89,12 +96,15 @@ export async function buildServer(i, env) {
     }
   }
 
+  // the rank guide sits with #welcome: everyone reads it, only the bot writes
+  await create(CHANNELS.ranks, { parent_id: channel(CHANNELS.welcome)?.parent_id || undefined, permission_overwrites: [everyone(SEND), me] });
+
   // applications: officers only. The Staff category is hidden from the bot, so this may land outside it
   await create(CHANNELS.applications, { parent_id: channel('Staff', true)?.id, permission_overwrites: [everyone(VIEW), ...officers(VIEW | SEND), me] });
   if (!channel(CHANNELS.welcome)) problems.push(`I can’t see #${CHANNELS.welcome}, so I didn’t post the application button.`);
 
   const setup = await getSetup(env, true, true), panels = (await env.KV.get('panels', 'json')) || {};
-  for (const [key, id, message] of [['join', setup.channels.welcome, joinPanel()], ['lfg', setup.channels.lfgRoles, lfgPanel()], ['alerts', setup.channels.alertsSetup, alertsPanel()]]) {
+  for (const [key, id, message] of [['join', setup.channels.welcome, joinPanel()], ['lfg', setup.channels.lfgRoles, lfgPanel()], ['alerts', setup.channels.alertsSetup, alertsPanel()], ['ranks', setup.channels.ranks, ranksPanel()]]) {
     if (id) await step(`Message in <#${id}>`, async () => {
       try { panels[key] = await post(env, id, panels[key], message); } catch (err) {
         if (err.status !== 403) throw err; // a read-only channel, like #welcome: an admin has to let the bot in

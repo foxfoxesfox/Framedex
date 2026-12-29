@@ -12,6 +12,7 @@ export const CHANNELS = {
   alertsSetup: 'alerts-setup', // where people choose which alerts ping them
   lfgRoles: 'lfg-roles', // where people pick their squad types
   welcome: 'welcome', // where newcomers read the rules and apply
+  ranks: 'ranks', // the guide to ranking up
   applications: 'applications', // where Officers approve or reject them
 };
 
@@ -30,7 +31,7 @@ export const LFG = [
 
 // joining: approved people get the first role, rejected ones the second
 export const MEMBER_ROLE = 'Member'; // opens the clan channels, whatever someone's rank is
-export const GUEST_ROLE = 'Guest'; // also the lowest rank, for example for someone who stopped playing
+export const GUEST_ROLE = 'Guest'; // the lowest rank: newcomers, rejected people, and anyone you want to put on hold
 export const REAPPLY_HOURS = 24; // how long someone rejected waits before applying again
 // shown in #welcome; run /setup after changing them
 export const RULES = [
@@ -51,19 +52,27 @@ export const PING_ROLES = {
 };
 // the clan's ranks, named as in the game, highest first. They're titles: only the ones in OFFICER_ROLES can do more.
 // /setup creates the others, in this order.
-// `days` is how long someone has to be in the server to get that rank by themselves; ranks without it are given by hand
+// `months` is how long someone has to be in the server before the bot asks the officers about that rank; the others are given by hand
 export const RANKS = [
   { name: 'Aeon', color: 0xffd23f },
   { name: 'Emanator', color: 0xff3d8b },
   { name: 'Arbiter', color: 0xff9f43 },
-  { name: 'Pathstrider', color: 0xb78cff, days: 90 },
-  { name: 'Navigator', color: 0x2de2e6, days: 60 },
-  { name: 'Memokeeper', color: 0xf4b6c2, days: 30 },
-  { name: 'Ranger', color: 0x8be04e, days: 14 },
-  { name: 'Trailblazer', color: 0x4fa3ff, days: 0 },
+  { name: 'Pathstrider', color: 0xb78cff, months: 36 },
+  { name: 'Navigator', color: 0x2de2e6, months: 24 },
+  { name: 'Memokeeper', color: 0xf4b6c2, months: 12 },
+  { name: 'Ranger', color: 0x8be04e, months: 6 },
+  { name: 'Trailblazer', color: 0x4fa3ff },
   { name: GUEST_ROLE, color: 0x8a849c },
 ];
 export const START_RANK = 'Trailblazer'; // what someone gets when they're approved
+export const RANK_ASK_DAYS = 30; // after "Not yet", how long until the bot asks again
+// what the officers look at, shown in the guide in #ranks; run /setup after changing it
+export const CONTRIBUTIONS = [
+  'Donating resources, credits or Forma to dojo research and rooms',
+  'Hosting squads, or filling a spot when someone needs people',
+  'Helping newer members with quests, bosses and gear',
+  'Being around: playing with the clan and talking here',
+];
 // who may decide on applications and use /roles (server admins always can)
 export const OFFICER_ROLES = ['Aeon', 'Emanator'];
 

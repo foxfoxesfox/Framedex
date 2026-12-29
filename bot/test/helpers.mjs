@@ -23,7 +23,7 @@ export class KV {
 
 export const ID = { guild: '900000000000000001', app: '900000000000000002', officer: '900000000000000101', user: '900000000000000201', other: '900000000000000202', third: '900000000000000203' };
 const ids = (start, names) => Object.fromEntries(names.map((n, k) => [n, String(BigInt(start) + BigInt(k + 1))]));
-export const CH = ids('910000000000000000', ['baro', 'fissures', 'sortie', 'archon-hunt', 'arbitration', 'welcome', 'applications', 'alerts-setup', 'lfg-roles', ...LFG.map(k => k.channel)]);
+export const CH = ids('910000000000000000', ['baro', 'fissures', 'sortie', 'archon-hunt', 'arbitration', 'welcome', 'applications', 'ranks', 'alerts-setup', 'lfg-roles', ...LFG.map(k => k.channel)]);
 export const ROLE = { ...ids('920000000000000000', [...Object.keys(PING_ROLES), 'Member', ...RANKS.map(r => r.name), ...LFG.map(k => k.role)]), Emanator: ID.officer };
 
 // what Discord would hold: messages by id, plus a log of every call
@@ -66,8 +66,9 @@ export function world() {
     }
     if (path === `/applications/${ID.app}/guilds/${ID.guild}/commands`) { w.commands = body; return ok(body); }
     if (path === `/guilds/${ID.guild}/members?limit=1000`) return ok(w.members);
-    if (method === 'PATCH' && /\/members\/\d+$/.test(path)) { Object.assign(w.members.find(m => path.endsWith(m.user.id)), body); return ok({}); }
-    if (/\/members\/\d+\/roles\/\d+$/.test(path)) return ok(null, 204);
+    const who = path.match(/\/members\/(\d+)(?:\/roles\/(\d+))?$/), m1 = who && w.members.find(m => m.user.id === who[1]);
+    if (who?.[2]) { if (m1) m1.roles = [...m1.roles.filter(r => r !== who[2]), ...(method === 'PUT' ? [who[2]] : [])]; return ok(null, 204); }
+    if (who) { if (!m1) return ok({ message: 'Unknown Member' }, 404); if (method === 'PATCH') Object.assign(m1, body); return ok(m1); }
     const m = path.match(/^\/channels\/(\d+)\/messages(?:\/(\d+))?$/);
     if (!m) throw new Error('unexpected call ' + method + ' ' + path);
     if (method === 'POST') { checkMessage(body); const id = String(930000000000000000n + BigInt(w.next++)); w.messages.set(id, { id, channel: m[1], ...body }); return ok({ id }); }
