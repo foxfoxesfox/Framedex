@@ -13,7 +13,8 @@ const rows = list => Array.from({ length: Math.ceil(list.length / 5) }, (_, n) =
 export const picksPanel = () => ({
   embeds: [{ title: 'Find a squad', color: 0xb78cff, description: `Press the button and tick what you want. Your picks are saved, so you can come back and change them.\n\n**Squads**\nEach one opens its own channel and pings you when someone needs people.\n${LFG.map(k => `**${k.name}** · ${k.what}`).join('\n')}\n\n**Alert sounds**\nAlerts are silent unless you turn their sound on.\n${Object.entries(PING_ROLES).map(([name, what]) => `**${name}** · ${what}`).join('\n')}\n\n**Need people?** Tag the role in a message, like \`LF3 Archon Hunt @LFG Weeklies\`, or use \`/lfg\`.` }],
   components: rows([button('mine', 'Choose squads and alerts', 1)]),
-});export const joinPanel = () => ({
+});
+export const joinPanel = () => ({
   embeds: [{ title: 'Welcome to Planarcadia', color: 0xff3d8b, description: `Insert coin, Tenno.\n\n**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\n**Framedex**\nOur fan-made Warframe wiki and helper: ${SITE}\n\n**Joining**\nPress the button and tell us your Warframe name. An Officer looks at every application, and the clan channels open once you’re approved.` }],
   components: rows([button('join:apply', 'Apply to join', 3)]),
 });

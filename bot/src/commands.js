@@ -263,7 +263,9 @@ async function savePicks(i, env) {
     return whisper('I’m not allowed to change those roles. An Officer needs to drag my role above them in Server Settings → Roles.');
   }
   return null;
-}// ---------- relic wishlist: one key per person and relic, so two changes at once can't undo each other ----------
+}
+
+// ---------- relic wishlist: one key per person and relic, so two changes at once can't undo each other ----------
 const wishes = async (env, user) => (await env.KV.list({ prefix: `wish:${user}:` })).keys.map(k => byId.get(k.name.split(':')[2])).filter(Boolean);
 async function wish(sub, value, user, env) {
   const mine = await wishes(env, user);

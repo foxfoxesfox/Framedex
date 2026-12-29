@@ -160,7 +160,9 @@ test('a problem while saving is told to that person only', async () => {
     assert.deepEqual([last.method, last.path.includes('@original')], ['POST', false], 'the shared message is not touched');
   }
   w.fail = null;
-});test('joining: a form, then Approve or Reject by an Officer', async () => {
+});
+
+test('joining: a form, then Approve or Reject by an Officer', async () => {
   const who = { ...member(ID.third), user: { id: ID.third, username: 'new_*tenno*' } }, officer = member(ID.user, [ID.officer]);
   const roleCalls = () => w.calls.filter(c => c.path.includes('/roles/')).map(c => `${c.method} ${c.path.split('/').at(-1)}`);
   const modal = await ask(click('join:apply', who));
