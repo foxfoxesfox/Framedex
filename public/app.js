@@ -183,7 +183,7 @@ function liveSources() {
   const now = Date.now(), b = ws?.voidTrader;
   if (b && new Date(b.activation) <= now && new Date(b.expiry) > now) for (const i of b.inventory || []) add(i.item, "Baro Ki’Teer has it");
   for (const inv of ws?.invasions || []) if (!inv.completed) for (const side of [inv.attacker, inv.defender]) for (const c of side?.reward?.countedItems || []) add(c.type, 'Invasion reward now');
-  for (const ch of ws?.duviriCycle?.choices || []) for (const c of ch.choices || []) add(c, 'In the Circuit this week');
+  for (const ch of ws?.duviriCycle?.choices || []) for (const c of ch.choices || []) add(c, ch.category === 'hard' ? 'Incarnon in the Circuit this week' : 'In the Circuit this week');
   return out;
 }
 
@@ -511,19 +511,21 @@ function farmCard(it, f) {
   // three spots up front, the rest folded, so the card answers without a wall of rows
   const spotRow = sp => `<li>
       <span class="loc"><span><b class="node">${esc(sp.n)}</b>, ${esc(sp.planet)}<small class="spot-meta">${[sp.ds != null ? `Dark Sector ${sp.type}` : sp.type, sp.enemy, sp.lo != null ? `level ${sp.lo}–${sp.hi}` : ''].filter(Boolean).map(esc).join(' · ')}</small></span></span>
-      <span class="ch">${sp.ds ? `<b>+${sp.ds}%</b><span class="ch-unit"> resources</span>` : ''}</span></li>`;
+      <span class="ch">${sp.ds ? `<b>+${sp.ds}%</b><span class="ch-unit"> drop rate</span>` : ''}</span></li>`;
   const restSpots = (f.spots || []).slice(3);
   const spots = f.spots?.length ? `<div class="label">Best places to farm</div><ul class="drops flat spots">${f.spots.slice(0, 3).map(spotRow).join('')}</ul>
     ${restSpots.length ? `<details class="more-list"><summary>${restSpots.length} more ${restSpots.length === 1 ? 'place' : 'places'}</summary><ul class="drops flat spots">${restSpots.map(spotRow).join('')}</ul></details>` : ''}
-    <p class="note">Ranked by Dark Sector resource bonus, then endless missions (more enemies), then level. Planet and node data from the <a href="https://wiki.warframe.com/w/Resources" target="_blank" rel="noopener">Warframe Wiki</a> (CC BY-SA).</p>` : '';
+    <p class="note">DE doesn’t publish the odds of an ordinary enemy dropping a planet’s resources, so these are ranked by what raises your haul: a Dark Sector’s bonus to resource drop rates, then endless missions (more enemies), then lower level. Data from the <a href="https://wiki.warframe.com/w/Resources" target="_blank" rel="noopener">Warframe Wiki</a> (CC BY-SA).</p>` : '';
   const boostRow = (k, v) => `<li><span class="loc">${k}</span><span class="ch">${v}</span></li>`;
   const boosters = f.boost != null || f.chance != null ? `<div class="label">Boosters</div><ul class="drops flat">
       ${f.boost != null ? boostRow('Resource Booster', f.boost ? '<b>Doubles</b> each pickup' : 'No effect') : ''}
       ${f.chance != null ? boostRow('Resource Drop Chance Booster', f.chance ? '<b>Doubles</b> how often it drops' : 'No effect') : ''}</ul>` : '';
   // the drop tables give some sources no odds: those rows name the source and leave the number out
   const anyOdds = f.enemies?.some(([, ch]) => ch != null);
-  const enemies = f.enemies?.length ? `<div class="label">Dropped by</div><ul class="drops flat">${f.enemies.map(([n, ch]) => `<li><span class="loc">${esc(n)}</span><span class="ch">${ch != null ? `<b>${ch}%</b>` : ''}</span></li>`).join('')}</ul>
-    <p class="note">${anyOdds ? 'Odds from DE’s drop tables, out of that source’s resource drops.' : 'DE’s drop tables list these sources without odds.'}${f.moreEnemies ? ` ${fmt(f.moreEnemies)} more ${f.moreEnemies === 1 ? 'source drops' : 'sources drop'} it${f.moreMax != null ? ` at ${f.moreMax}% or less` : ''}.` : ''}</p>` : '';
+  // per kill (or per container opened), with roughly how many it takes on average
+  const kills = ch => (ch >= 50 ? '' : ` · about ${fmt(Math.round(100 / ch))} kills`);
+  const enemies = f.enemies?.length ? `<div class="label">Dropped by <span class="muted">· chance per kill or container</span></div><ul class="drops flat">${f.enemies.map(([n, ch]) => `<li><span class="loc">${esc(n)}</span><span class="ch">${ch != null ? `<b>${ch}%</b>${kills(ch)}` : ''}</span></li>`).join('')}</ul>
+    <p class="note">${anyOdds ? 'From DE’s drop tables; kills are the average it takes.' : 'DE’s drop tables list these sources without odds.'}${f.moreEnemies ? ` ${fmt(f.moreEnemies)} more ${f.moreEnemies === 1 ? 'source drops' : 'sources drop'} it${f.moreMax != null ? `, at ${f.moreMax}% or less` : ''}.` : ''}</p>` : '';
   const missions = it.drops?.length ? `<div class="label">Mission rewards and caches</div><ul class="drops flat">${dropsHTML(it.drops, 4)}</ul>` : '';
   return `<div class="card"><h2>How to get it</h2>
     ${lines.length ? `<div class="route">${lines.map(l => `<p>${l}</p>`).join('')}</div>` : ''}
@@ -1269,6 +1271,12 @@ function baroStock(inventory) {
     ${other.length ? `<details class="more-list"><summary>${other.length} ${known.length ? 'other ' : ''}${other.length === 1 ? 'item' : 'items'}, mostly cosmetics</summary><ul class="baro-inv">${other.map(li).join('')}</ul></details>` : ''}`;
 }
 
+// open-world cycles with two states: what comes next (Duviri's moods just say "changes in")
+const NEXT_STATE = { day: 'night', night: 'day', warm: 'cold', cold: 'warm', fass: 'vome', vome: 'fass' };
+// each Archon drops shards of one colour
+const ARCHONS = { 'Archon Amar': 'Crimson', 'Archon Nira': 'Amber', 'Archon Boreal': 'Azure' };
+const archonOf = boss => (ARCHONS[boss] ? { boss, shard: ARCHONS[boss] } : null);
+
 // the fissure board's scores tally in when it first appears (or you switch its type); the 5-minute refresh just updates it
 let liveShown = false;
 function renderLive(animate = !liveShown) {
@@ -1289,11 +1297,18 @@ function renderLive(animate = !liveShown) {
   // ticker: whatever changes soonest comes first; the age of the data only shows when it's old
   const t = [];
   const tick = (at, html) => t.push([new Date(at || 8.64e15).getTime(), html]);
-  if (baro) tick(baroHere ? baro.expiry : baro.activation, `<span class="tick"><span class="dot ${baroHere ? '' : 'off'}"></span>${baroHere ? `<b>Baro Ki’Teer</b> at ${esc(baro.location)} · leaves in ${cd(baro.expiry)}` : `Baro arrives in ${cd(baro.activation)}`}</span>`);
-  // only cycles still running: one that just ended would lead the strip with "updating…"
-  for (const [n, c] of cyc) if (new Date(c.expiry) > now) tick(c.expiry, `<span class="tick">${n} <b class="st-${esc(c.state)}">${esc(c.state)}</b> ${cd(c.expiry)}</span>`);
+  // the live dot only marks Baro while he's here; before that he's a plain countdown
+  if (baro) tick(baroHere ? baro.expiry : baro.activation, `<span class="tick">${baroHere ? `<span class="dot"></span><b>Baro Ki’Teer</b> at ${esc(baro.location)} ${cd(baro.expiry, 'leaves in ')}` : `Baro Ki’Teer ${cd(baro.activation, 'arrives in ')}`}</span>`);
+  // only cycles still running: one that just ended would lead the strip with "updating…".
+  // Each says what comes next ("Day · night in 27m"), so the time can't be read as time left of something else
+  for (const [n, c] of cyc) if (new Date(c.expiry) > now) tick(c.expiry, `<span class="tick">${n} <b class="st-${esc(c.state)}">${esc(c.state)}</b> ${cd(c.expiry, NEXT_STATE[c.state] ? `${NEXT_STATE[c.state]} in ` : 'changes in ')}</span>`);
   if (ws.sortie?.boss) tick(ws.sortie.expiry, `<span class="tick">Sortie <b>${esc(ws.sortie.boss)}</b> ${cd(ws.sortie.expiry, 'ends in ')}</span>`);
-  if (ws.steelPath?.currentReward) tick(null, `<span class="tick">Teshin’s honors <b>${esc(ws.steelPath.currentReward.name)}</b></span>`);
+  // weekly: the Archon's shard, the Steel Path Circuit's Incarnon choices and Teshin's Steel Path honors
+  const archon = archonOf(ws.archonHunt?.boss);
+  if (archon) tick(ws.archonHunt.expiry, `<span class="tick">Archon Hunt <b>${esc(archon.shard)} shard</b></span>`);
+  const incarnons = (ws.duviriCycle?.choices || []).find(ch => ch.category === 'hard')?.choices || [];
+  if (incarnons.length) tick(ws.archonHunt?.expiry, `<span class="tick">Incarnons <b>${incarnons.map(esc).join(', ')}</b></span>`);
+  if (ws.steelPath?.currentReward) tick(ws.steelPath.expiry, `<span class="tick">Steel Path honors <b>${esc(ws.steelPath.currentReward.name)}</b></span>`);
   t.sort((a, b) => a[0] - b[0]);
   $('#ticker').innerHTML = (stale ? `<span class="tick tick-stale"><span class="dot off"></span>Game data from ${ago(wsAge())}</span>` : '')
     + t.map(x => x[1]).join('')
@@ -1312,8 +1327,8 @@ function renderLive(animate = !liveShown) {
     ${list.length ? hiscore(list.map(fisRow), animate ? '' : 'still') : `<p class="muted" style="margin:0">${none}</p>`}
     <p class="note"><a href="#/farm" style="display:inline-flex;align-items:center;gap:4px">${fis.length ? 'Which relics to open' : 'Best relics to open'} ${icon('next')}</a></p></div>`);
 
-  if (cyc.length) cards.push(`<div class="card"><h2>Open worlds</h2><div class="cycles">${cyc.map(([n, c]) => `<div class="cycle${over(c) ? ' old' : ''}"><div class="where">${n}</div><div class="state st-${esc(c.state)}">${esc(c.state)}</div><div class="left">${cd(c.expiry, 'changes in ')}</div></div>`).join('')}</div>
-    ${ws.duviriCycle?.choices?.length ? `<div class="label">Circuit picks this week</div>${ws.duviriCycle.choices.map(ch => `<div class="pills" style="margin-bottom:8px">${ch.choices.map(c => { const it = findByName(c); return it ? `<a class="pill" href="#/i/${esc(it.id)}">${esc(c)}</a>` : `<span class="pill">${esc(c)}</span>`; }).join('')}</div>`).join('')}` : ''}</div>`);
+  if (cyc.length) cards.push(`<div class="card"><h2>Open worlds</h2><div class="cycles">${cyc.map(([n, c]) => `<div class="cycle${over(c) ? ' old' : ''}"><div class="where">${n}</div><div class="state st-${esc(c.state)}">${esc(c.state)}</div><div class="left">${cd(c.expiry, NEXT_STATE[c.state] ? `${NEXT_STATE[c.state]} in ` : 'changes in ')}</div></div>`).join('')}</div>
+    ${ws.duviriCycle?.choices?.length ? ws.duviriCycle.choices.map(ch => `<div class="label">${ch.category === 'hard' ? 'Steel Path Circuit · Incarnon Genesis this week' : 'Circuit · Warframes this week'}</div><div class="pills">${ch.choices.map(c => { const it = findByName(c); return it ? `<a class="pill" href="#/i/${esc(it.id)}">${esc(c)}</a>` : `<span class="pill">${esc(c)}</span>`; }).join('')}</div>`).join('') : ''}</div>`);
 
   if (baro) cards.push(`<div class="card"><h2>Baro Ki’Teer <small>${baroHere ? `${esc(baro.location)} · leaves in ${cd(baro.expiry)}` : `arrives in ${cd(baro.activation)} · ${esc(baro.location)}`}</small></h2>
     ${baroHere && baro.inventory?.length ? baroStock(baro.inventory) : '<p class="muted" style="margin:0">His stock shows up here when he arrives.</p>'}</div>`);
@@ -1321,7 +1336,8 @@ function renderLive(animate = !liveShown) {
   if (ws.sortie?.variants?.length) cards.push(`<div class="card"><h2>Sortie <small>${esc(ws.sortie.boss)} · ${cd(ws.sortie.expiry, 'ends in ')}</small></h2><ul class="list">
     ${ws.sortie.variants.map(v => `<li>${esc(v.missionType)} <span class="node">${esc(v.node)}</span><div class="sub">${esc(v.modifier)}</div></li>`).join('')}</ul></div>`);
 
-  if (ws.archonHunt?.missions?.length) cards.push(`<div class="card"><h2>Archon Hunt <small>${ws.archonHunt.boss ? `${esc(ws.archonHunt.boss)} · ` : ''}${cd(ws.archonHunt.expiry, 'ends in ')}</small></h2><ul class="list">
+  if (ws.archonHunt?.missions?.length) cards.push(`<div class="card"><h2>Archon Hunt <small>${ws.archonHunt.boss ? `${esc(ws.archonHunt.boss)} · ` : ''}${cd(ws.archonHunt.expiry, 'ends in ')}</small></h2>
+    ${archon ? `<p style="margin:0 0 8px">Rewards ${/^[AEIOU]/.test(archon.shard) ? 'an' : 'a'} <b>${esc(archon.shard)} Archon Shard</b>.</p>` : ''}<ul class="list">
     ${ws.archonHunt.missions.map(m => `<li>${esc(m.type)} <span class="node">${esc(m.node)}</span></li>`).join('')}</ul></div>`);
 
   if (ws.steelPath?.currentReward) cards.push(`<div class="card"><h2>Steel Path honors <small>rotates in ${cd(ws.steelPath.expiry)}</small></h2>

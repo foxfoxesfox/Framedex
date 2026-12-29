@@ -43,7 +43,19 @@ export function parseLuaTable(src, start = 0) {
     if (c === '"' || c === "'") return string();
     if (c === '[' && /^\[=*\[/.test(src.slice(i, i + 10))) return longString();
     const num = src.slice(i).match(/^-?(?:0x[0-9a-f]+|\d*\.?\d+(?:e[+-]?\d+)?)/i);
-    if (num) { i += num[0].length; return Number(num[0]); }
+    if (num) {
+      i += num[0].length;
+      // simple arithmetic between numbers, e.g. "1000 * 80", read left to right
+      let n = Number(num[0]);
+      for (;;) {
+        const m = src.slice(i).match(/^\s*([*/+-])\s*(\d*\.?\d+(?:e[+-]?\d+)?)/i);
+        if (!m) break;
+        const b = Number(m[2]);
+        n = m[1] === '*' ? n * b : m[1] === '/' ? n / b : m[1] === '+' ? n + b : n - b;
+        i += m[0].length;
+      }
+      return n;
+    }
     const word = src.slice(i).match(/^[A-Za-z_][\w.]*/);
     if (word) {
       i += word[0].length;

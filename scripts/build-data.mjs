@@ -116,7 +116,7 @@ const wfmPrimeIds = Object.fromEntries(marketList.filter(m => m.prime).map(m => 
 // WFCD has no drop data for most resources (Orokin Cell, Neurodes...): normal enemies drop them from each planet's
 // resource table, which DE doesn't publish. The Warframe wiki keeps those tables as data, with every node's planet,
 // mission type, enemy, level and Dark Sector resource bonus (wiki content, CC BY-SA 4.0, credited on the site).
-// Boss drop chances come from DE's official drop tables (WFCD warframe-drop-data).
+// Per-kill odds for enemies and containers come from the wiki's copy of DE's official drop tables.
 // Saved to data/farm-sources.json, so a build that can't reach them (e.g. on Cloudflare) reuses the last copy.
 const FARM_SAVED = join(ROOT, 'data', 'farm-sources.json');
 const UA = { 'user-agent': 'Framedex/1.0 (Warframe fan site; https://wf.foxesvx.dev)' };
@@ -128,9 +128,8 @@ async function loadFarmSources() {
       return res[as]();
     };
     const wiki = title => get(`https://wiki.warframe.com/index.php?title=${encodeURIComponent(title)}&action=raw`);
-    const [misSrc, resSrc, venSrc, avatar] = await Promise.all([
-      wiki('Module:Missions/data'), wiki('Module:Resources/data'), wiki('Module:Vendors/data'),
-      get('https://drops.warframestat.us/data/resourceByAvatar.json', 'json'),
+    const [misSrc, resSrc, venSrc, dropSrc] = await Promise.all([
+      wiki('Module:Missions/data'), wiki('Module:Resources/data'), wiki('Module:Vendors/data'), wiki('Module:DropTables/data'),
     ]);
     const M = parseLuaTable(misSrc, misSrc.indexOf('local MissionData'));
     const R = parseLuaTable(resSrc, resSrc.indexOf('local ResourceData'));
@@ -152,11 +151,21 @@ async function loadFarmSources() {
     // resource: [rarity, [min, max] per pickup, Resource Booster works, Resource Drop Chance Booster works]
     const resources = {};
     for (const v of Object.values(R)) if (v?.Name) resources[v.Name] = [v.Rarity || '', v.Amount || null, v.ResourceBoostAble ?? null, v.ResourceDropChanceBoostAble ?? null];
+    // enemies and containers that drop a named resource, with the chance per kill (or per container):
+    // the chance it drops a resource at all × the chance that resource is this one, as the wiki works it out.
+    // Ordinary enemies drop a "Region Resource" (the planet's, picked with no published odds), so they're not here.
+    const DT = parseLuaTable(dropSrc, dropSrc.indexOf('local DropData'));
     const bosses = {};
-    for (const s of avatar.resourceByAvatar || avatar) for (const x of s.items || []) {
-      const list = (bosses[x.item] ||= []);
-      const prev = list.find(b => b[0] === s.source);
-      if (!prev) list.push([s.source, x.chance]); else prev[1] = Math.max(prev[1], x.chance);
+    for (const sec of ['Enemies', 'Containers']) for (const [key, e] of Object.entries(DT[sec] || {})) {
+      if (!e || typeof e.ResourceChance !== 'number') continue;
+      const perItem = {};
+      for (const r of e.Resources || []) if (Array.isArray(r) && typeof r[0] === 'string' && typeof r[2] === 'number') perItem[r[0]] = (perItem[r[0]] || 0) + r[2];
+      // the wiki numbers variants of one source ("Raptor (2)"): they merge into one row, the best odds kept
+      const name = String(e.Name || key).replace(/\s*\(\d+\)$/, '');
+      for (const [item, ch] of Object.entries(perItem)) {
+        const list = (bosses[item] ||= []), odds = e.ResourceChance * ch / 100 || null, prev = list.find(b => b[0] === name);
+        if (!prev) list.push([name, odds]); else if ((odds ?? -1) > (prev[1] ?? -1)) prev[1] = odds;
+      }
     }
     if (!nodes.length || !Object.keys(M.RegionResources || {}).length) throw new Error('wiki data came back empty');
     const data = { regions: M.RegionResources, nodes, resources, bosses, vendors, vendorCur };
@@ -475,9 +484,10 @@ for (const { cat, x } of sources) {
     if (v) v[4] = rank; else sold.push([syn, null, (cur || 'Standing').replace(/\s*\(.*\)$/, ''), 0, rank]);
   }
   if (sold.length) e.sold = sold.slice(0, 3);
-  // WFCD mixes enemy drops into a resource's sources; the farming data lists those, so keep missions and caches here
-  const enemySrc = cat === 'resource' ? new Set((farmSrc?.bosses[x.name] || []).map(b => b[0])) : null;
-  const ownDrops = enemySrc?.size ? realDrops.filter(d => !enemySrc.has(d.location)) : realDrops;
+  // WFCD mixes enemy drops into a resource's sources. The farming card lists enemies with per-kill odds, so a
+  // resource keeps only missions, caches and bounties here: their locations name a planet ("Ceres/Gabii") or a cache
+  const isMissionLoc = l => /\/|Cache|Bounty|Rotation|Relic|Duviri|Arbitration|Sortie|Nightmare|Sanctuary|Conclave/.test(l || '');
+  const ownDrops = cat === 'resource' && farmSrc?.bosses?.[x.name]?.length ? realDrops.filter(d => isMissionLoc(d.location)) : realDrops;
   if (cat !== 'relic' && !e.parts && ownDrops.length) e.drops = collapseDrops(ownDrops);
   if (realDrops.length && e.parts) e.bpDrops = collapseDrops(realDrops);
 
