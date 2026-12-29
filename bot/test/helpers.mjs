@@ -2,7 +2,7 @@
 import { mock } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { LFG } from '../config.js';
+import { LFG, PING_ROLES } from '../config.js';
 
 export const sample = () => JSON.parse(readFileSync(new URL('world-state.json', import.meta.url), 'utf8'));
 // ten minutes after the sample was taken; it stays the "current" game data as the clock moves
@@ -24,7 +24,7 @@ export class KV {
 export const ID = { guild: '900000000000000001', app: '900000000000000002', officer: '900000000000000101', user: '900000000000000201', other: '900000000000000202', third: '900000000000000203' };
 const ids = (start, names) => Object.fromEntries(names.map((n, k) => [n, String(BigInt(start) + BigInt(k + 1))]));
 export const CH = ids('910000000000000000', ['baro', 'fissures', 'sortie', 'archon-hunt', 'arbitration', 'welcome', 'applications', 'lfg-roles', ...LFG.map(k => k.channel)]);
-export const ROLE = { ...ids('920000000000000000', ['Baro', 'Steel Path', 'Arbitration', 'Warlord', 'Member', 'Guest', ...LFG.map(k => k.role)]), Officer: ID.officer };
+export const ROLE = { ...ids('920000000000000000', [...Object.keys(PING_ROLES), 'Warlord', 'Member', 'Guest', ...LFG.map(k => k.role)]), Officer: ID.officer };
 
 // what Discord would hold: messages by id, plus a log of every call
 export function world() {
@@ -41,6 +41,7 @@ export function world() {
     if (init.headers?.authorization !== 'Bot test.token') throw new Error('no bot token on ' + path);
     if (path === '/applications/@me') return ok({ id: ID.app, verify_key: rawKey });
     if (path === '/users/@me/guilds') return ok(w.invited ? [{ id: ID.guild, name: 'Planarcadia' }] : []);
+    if (path === `/guilds/${ID.guild}`) return ok({ id: ID.guild, default_message_notifications: w.notify ?? 1 });
     if (path === `/guilds/${ID.guild}/channels`) {
       if (method === 'GET') return ok([...Object.entries(w.channels).map(([name, id]) => ({ id, name, type: 0, parent_id: w.parent })), ...w.extra]);
       // without permissions of its own, a new channel copies its category's

@@ -109,12 +109,12 @@ test('/lfg posts a squad that people can join, leave and close', async () => {
 test('/roles is for Officers, and its buttons toggle only the roles on offer', async () => {
   assert.match((await ask(command('roles'))).content, /Only Officers/);
   const panel = await ask(command('roles', [], member(ID.user, [ID.officer])));
-  assert.deepEqual(panel.components[0].components.map(b => b.label), ['Baro', 'Steel Path', 'Arbitration']);
+  assert.deepEqual(panel.components[0].components.map(b => b.label), ['Baro', 'Sortie', 'Archon Hunt', 'Arbitration', 'Steel Path']);
   assert.ok((await ask(command('roles', [], { ...member(), permissions: '8' }))).embeds, 'server admins too');
   const last = () => w.calls.filter(c => c.path.includes('/roles/')).at(-1);
-  assert.match((await ask(click('role:Steel Path'))).content, /are on/);
+  assert.match((await ask(click('role:Steel Path'))).content, /now notify you with a sound/);
   assert.deepEqual([last().method, last().path.endsWith(`/members/${ID.user}/roles/${ROLE['Steel Path']}`)], ['PUT', true]);
-  assert.match((await ask(click('role:Baro', member(ID.user, [ROLE.Baro])))).content, /are off/);
+  assert.match((await ask(click('role:Baro', member(ID.user, [ROLE.Baro])))).content, /silent for you again/);
   assert.equal(last().method, 'DELETE');
   const before = w.calls.filter(c => c.path.includes('/roles/')).length;
   for (const bad of ['role:Officer', 'role:Warlord', 'role:Member', 'role:Guest', 'role:LFG', 'role:constructor']) await ask(click(bad));
@@ -189,7 +189,10 @@ test('/setup builds what’s missing from the server as it is today, and running
   assert.match((await run({ app_permissions: '1024' })).content, /Manage Channels/);
   assert.ok(!w.calls.some(c => c.method !== 'GET' && !c.path.startsWith('/webhooks/')), 'nothing touched yet');
 
+  w.notify = 0; // the server default is "All Messages"
   const start = w.calls.length, r = await run();
+  assert.match(r.content, /Only @mentions/);
+  w.notify = 1;
   assert.ok(w.calls.length - start < 45, `${w.calls.length - start} requests; the free plan allows 50`);
   assert.ok(r.private && /renamed from #sortie-archon/.test(r.content), r.content);
   assert.match(r.content, /can’t give out Member yet/);

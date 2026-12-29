@@ -36,7 +36,7 @@ export const COMMANDS = [
     { type: SUB, name: 'remove', description: 'Take a relic off your list', options: [text('relic', 'A relic on your list', { autocomplete: true })] },
     { type: SUB, name: 'list', description: 'Show your list' },
   ] },
-  { name: 'roles', description: 'Officers: post the buttons people use to pick their alert pings' },
+  { name: 'roles', description: 'Officers: post the buttons that turn alert sounds on and off' },
   { name: 'setup', description: 'Admins: create the bot’s channels and roles, and post its messages', default_member_permissions: '8' },
 ].map(c => ({ type: 1, ...c }));
 
@@ -233,7 +233,7 @@ async function rolesPanel(member, env) {
   if (!isOfficer(member, roles)) return whisper('Only Officers can post the role buttons.');
   const names = Object.keys(PING_ROLES);
   return {
-    embeds: [{ title: 'Pick your pings', color: 0xff3d8b, description: `${names.map(n => `**${n}** · ${PING_ROLES[n]}`).join('\n')}\n\nPress a button to turn a ping on, and again to turn it off.` }],
+    embeds: [{ title: 'Alert sounds', color: 0xff3d8b, description: `Alerts are silent unless you turn their sound on here.\n\n${names.map(n => `**${n}** · ${PING_ROLES[n]}`).join('\n')}\n\nPress a button to be notified with a sound, and again to make it silent.` }],
     components: row(...names.map(n => button(`role:${n}`, n))),
   };
 }
@@ -249,7 +249,7 @@ async function roleClick(name, i, env) {
     throw err;
   }
   if (squad) return whisper(has ? `${squad.name} is off, and its channel is hidden again.` : `${squad.name} is on.${channels[name] ? ` You can now see <#${channels[name]}>.` : ''}`);
-  return whisper(has ? `${name} pings are off.` : `${name} pings are on.`);
+  return whisper(has ? `${name} alerts are silent for you again.` : `${name} alerts now notify you with a sound.`);
 }
 
 // ---------- relic wishlist: one key per person and relic, so two changes at once can't undo each other ----------

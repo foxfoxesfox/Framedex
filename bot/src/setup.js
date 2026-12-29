@@ -90,6 +90,10 @@ export async function buildServer(i, env) {
   }
   await env.KV.put('panels', JSON.stringify(panels));
 
+  // with "All Messages" as the server's default, an alert with sound would notify everyone instead of the people who chose it
+  const server = await step('Notification settings', () => rest(env, 'GET', `/guilds/${guild}`));
+  if (server?.default_message_notifications === 0) problems.push('Alert sounds would reach everyone. In Server Settings → Engagement, set Default Notification Settings to **Only @mentions**.');
+
   // Discord only lets a bot give out roles below its own
   const mine = roles.find(r => r.tags?.bot_id === app.id);
   const above = [MEMBER_ROLE, GUEST_ROLE, ...Object.keys(PING_ROLES), ...LFG.map(k => k.role)].filter(n => mine && role(n)?.position > mine.position);

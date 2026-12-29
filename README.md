@@ -56,18 +56,18 @@ warframe.market refuses requests from Cloudflare (403), both from the Pages buil
 | `/baro` | When Baro is here and what he sells |
 | `/lfg` | Posts a squad in the channel for that kind of run, with Join, Leave and Close buttons, and pings its role |
 | `/wish add`, `/wish remove`, `/wish list` | A relic list per person, with a ping when a fissure opens for one of them |
-| `/roles` | Officers only: posts the buttons people press to pick their alert pings |
+| `/roles` | Officers only: posts the buttons people press to turn alert sounds on and off |
 | `/setup` | Admins only: creates the bot's channels and roles and posts its messages. Safe to run again |
 
 Every 5 minutes it also checks the game and posts what's new, one channel per alert:
 
 - **#baro**: his arrival with his stock (mentions @Baro), and a reminder 4 hours before he leaves
 - **#fissures**: one board of open fissures, edited in place, plus a @Steel Path mention for new Steel Path Omnia fissures (at most every 3 hours)
-- **#sortie**: the daily sortie
-- **#archon-hunt**: the weekly Archon Hunt
+- **#sortie**: the daily sortie (mentions @Sortie)
+- **#archon-hunt**: the weekly Archon Hunt (mentions @Archon Hunt)
 - **#arbitration**: the current Arbitration (mentions @Arbitration every hour; the old one is deleted)
 
-Alerts are silent: they leave a badge but send no push notification, and only people who picked that role are mentioned. Wishlist pings do make a sound.
+Alerts are silent by default. People who want a sound press that alert's button (posted with `/roles`), which gives them its role; only they are mentioned and notified. For this, **Server Settings** → **Engagement** → **Default Notification Settings** has to be **Only @mentions**; `/setup` checks it. Wishlist pings always make a sound.
 
 **Squads.** People press buttons in #lfg-roles to pick what they like to run. Each one gives them a role, which opens its hidden channel, such as #lfg-relics. Pressing it again hides the channel.
 

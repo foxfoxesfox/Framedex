@@ -14,9 +14,6 @@ export const CHANNELS = {
   applications: 'applications', // where Officers approve or reject them
 };
 
-// alerts arrive silently: an unread badge, no push notification or sound. Wishlist pings still make a sound
-export const SILENT_ALERTS = true;
-
 // squad types for /lfg. Each one gets a role ("LFG Relics") and a channel (#lfg-relics) that only people with the role see.
 // To add one, add a line here, deploy, and run /setup again
 export const LFG = [
@@ -42,11 +39,14 @@ export const RULES = [
   'No spam or self-promotion.',
 ];
 
-// alert roles people can give themselves with the /roles buttons, and what each one is for
+// alerts are silent unless someone turns their sound on with the /roles buttons, which gives them one of these roles.
+// Only the people with the role are notified
 export const PING_ROLES = {
   Baro: 'Baro Ki’Teer has arrived',
-  'Steel Path': 'a new Steel Path fissure worth running',
-  Arbitration: 'the Arbitration changed (every hour)',
+  Sortie: 'the new Sortie, every day',
+  'Archon Hunt': 'the new Archon Hunt, every week',
+  Arbitration: 'the new Arbitration, every hour',
+  'Steel Path': 'a new Steel Path Omnia fissure',
 };
 // who may use /roles (server admins always can)
 export const OFFICER_ROLES = ['Officer', 'Warlord'];

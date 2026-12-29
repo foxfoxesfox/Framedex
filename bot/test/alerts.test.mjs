@@ -35,7 +35,10 @@ test('the first run posts what’s current, registers the commands, and running 
   assert.equal(only('sortie'), 'Sortie: General Sargas Ruk');
   assert.equal(only('archon-hunt'), 'Archon Hunt: Archon Nira');
   assert.match(only('arbitration'), /<@&\d+> \*\*Defense\*\* · Casta/);
-  assert.ok([...w.messages.values()].every(m => m.flags === 4096), 'every alert is silent');
+  assert.equal(w.posts('sortie')[0].content, `<@&${ROLE.Sortie}>`);
+  assert.equal(w.posts('archon-hunt')[0].content, `<@&${ROLE['Archon Hunt']}>`);
+  assert.ok([...w.messages.values()].every(m => (m.flags === 4096) !== /<@/.test(m.content)), 'silent, except for the people a message mentions');
+  assert.equal(w.posts('fissures')[0].flags, 4096);
   assert.equal(posted(w, 'baro').length, 0, 'Baro isn’t here');
   const calls = w.calls.length, writes = kv.writes;
   await run(e, clock + 1000);
