@@ -8,11 +8,12 @@ const VIEW = 1 << 10, SEND = 1 << 11, EMBED = 1 << 14, MANAGE_CHANNELS = 1n << 4
 const say = content => ({ content, flags: EPHEMERAL });
 const button = (custom_id, label, style = 2) => ({ type: 2, custom_id, label, style });
 // Discord allows five buttons in a row
-const rows = list => Array.from({ length: Math.ceil(list.length / 5) }, (_, n) => ({ type: 1, components: list.slice(n * 5, n * 5 + 5) }));
+export const rows = list => Array.from({ length: Math.ceil(list.length / 5) }, (_, n) => ({ type: 1, components: list.slice(n * 5, n * 5 + 5) }));
+export const MY_ROLES = button('mine', 'Show my choices', 1);
 
 export const lfgPanel = () => ({
   embeds: [{ title: 'Find a squad', color: 0xb78cff, description: `Pick what you like to run. Each one opens its own channel and pings you when someone needs a squad.\n\n${LFG.map(k => `**${k.name}** · ${k.what}`).join('\n')}\n\nPress a button again to turn it off and hide the channel. To look for people yourself, use \`/lfg\`.` }],
-  components: rows(LFG.map(k => button(`role:${k.role}`, k.name))),
+  components: [...rows(LFG.map(k => button(`role:${k.role}`, k.name))), ...rows([MY_ROLES])],
 });
 export const joinPanel = () => ({
   embeds: [{ title: 'Welcome to Planarcadia', color: 0xff3d8b, description: `Insert coin, Tenno.\n\n**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\n**Framedex**\nOur fan-made Warframe wiki and helper: ${SITE}\n\n**Joining**\nPress the button and tell us your Warframe name. An Officer looks at every application, and the clan channels open once you’re approved.` }],

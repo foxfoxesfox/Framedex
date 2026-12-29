@@ -133,6 +133,23 @@ test('squad buttons turn a role on and off, which shows and hides its channel', 
   assert.equal(last().method, 'DELETE');
 });
 
+test('people see their own picks in green, in a private reply that updates in place', async () => {
+  const green = r => r.components.flatMap(x => x.components).filter(b => b.style === 3).map(b => b.label);
+  const calls = w.calls.length, shown = await ask(click('mine', member(ID.user, [ROLE['LFG Bosses'], ROLE.Baro, ID.officer])));
+  assert.ok(shown.private);
+  assert.deepEqual(green(shown), ['✓ Bosses', '✓ Baro sound']);
+  assert.ok(!w.calls.slice(calls).some(c => c.method !== 'GET'), 'looking changes nothing');
+  assert.ok(shown.components.length <= 5 && shown.components.every(x => x.components.length <= 5));
+  // from the shared message: a new private reply
+  const on = await ask(click('role:LFG Relics', member(ID.user, [ROLE['LFG Bosses']]), { flags: 0 }));
+  assert.equal(on.type, 5);
+  assert.deepEqual(green(on), ['✓ Relics', '✓ Bosses']);
+  // from that private reply: the same reply changes
+  const off = await ask(click('role:LFG Bosses', member(ID.user, [ROLE['LFG Relics'], ROLE['LFG Bosses']]), { flags: 64 }));
+  assert.equal(off.type, 6);
+  assert.deepEqual(green(off), ['✓ Relics']);
+});
+
 test('joining: a form, then Approve or Reject by an Officer', async () => {
   const who = { ...member(ID.third), user: { id: ID.third, username: 'new_*tenno*' } }, officer = member(ID.user, [ID.officer]);
   const roleCalls = () => w.calls.filter(c => c.path.includes('/roles/')).map(c => `${c.method} ${c.path.split('/').at(-1)}`);
@@ -208,7 +225,7 @@ test('/setup builds what’s missing from the server as it is today, and running
   }
   assert.ok(can(get('lfg-roles'), ROLE.Member).view && !can(get('lfg-roles'), ROLE.Member).send);
   assert.ok(can(get('applications'), ID.guild).hidden && can(get('applications'), ID.officer).view && !can(get('applications'), ROLE.Member).view);
-  assert.deepEqual(w.posts('lfg-roles')[0].components.map(x => x.components.length), [5, 3]);
+  assert.deepEqual(w.posts('lfg-roles')[0].components.map(x => x.components.length), [5, 3, 1]);
   assert.match(all(w.posts('welcome')[0]), /Apply to join/);
 
   // #welcome is read-only until someone lets the bot post there

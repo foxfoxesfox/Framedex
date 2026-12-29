@@ -7,7 +7,7 @@ import {
 } from './framedex.js';
 import { EPHEMERAL, escMd, fit, getSetup, isOfficer, rest, ts } from './discord.js';
 import { applyClick, decide, formSent } from './members.js';
-import { buildServer } from './setup.js';
+import { MY_ROLES, buildServer, rows } from './setup.js';
 
 const IMG = 'https://cdn.warframestat.us/img/';
 const COLOR = { warframe: 0xff3d8b, primary: 0xffd23f, secondary: 0xff9f43, melee: 0x2de2e6, archwing: 0xb78cff, companion: 0x8be04e, mod: 0x2de2e6, arcane: 0xb78cff, relic: 0xffd23f, resource: 0xc9c0ea };
@@ -234,7 +234,15 @@ async function rolesPanel(member, env) {
   const names = Object.keys(PING_ROLES);
   return {
     embeds: [{ title: 'Alert sounds', color: 0xff3d8b, description: `Alerts are silent unless you turn their sound on here.\n\n${names.map(n => `**${n}** · ${PING_ROLES[n]}`).join('\n')}\n\nPress a button to be notified with a sound, and again to make it silent.` }],
-    components: row(...names.map(n => button(`role:${n}`, n))),
+    components: [...row(...names.map(n => button(`role:${n}`, n))), ...row(MY_ROLES)],
+  };
+}
+// the shared buttons look the same to everyone, so each person's own picks are shown in a private reply: green when on
+function myRoles(mine, roles, line = '') {
+  const pick = (role, label) => { const on = mine.has(roles[role]); return button(`role:${role}`, on ? `✓ ${label}` : label, on ? 3 : 2); };
+  return {
+    ...whisper(`${line ? `${line}\n\n` : ''}**Your choices** are green. Press one to turn it on or off.`),
+    components: [...rows(LFG.map(k => pick(k.role, k.name))), ...rows(Object.keys(PING_ROLES).map(n => pick(n, `${n} sound`)))],
   };
 }
 async function roleClick(name, i, env) {
@@ -248,8 +256,11 @@ async function roleClick(name, i, env) {
     if (err.status === 403) return whisper('I’m not allowed to change that role. An Officer needs to drag my role above the ping roles in Server Settings → Roles.');
     throw err;
   }
-  if (squad) return whisper(has ? `${squad.name} is off, and its channel is hidden again.` : `${squad.name} is on.${channels[name] ? ` You can now see <#${channels[name]}>.` : ''}`);
-  return whisper(has ? `${name} alerts are silent for you again.` : `${name} alerts now notify you with a sound.`);
+  const mine = new Set(i.member.roles);
+  if (has) mine.delete(id); else mine.add(id);
+  return myRoles(mine, roles, squad
+    ? (has ? `${squad.name} is off, and its channel is hidden again.` : `${squad.name} is on.${channels[name] ? ` You can now see <#${channels[name]}>.` : ''}`)
+    : (has ? `${name} alerts are silent for you again.` : `${name} alerts now notify you with a sound.`));
 }
 
 // ---------- relic wishlist: one key per person and relic, so two changes at once can't undo each other ----------
@@ -294,7 +305,9 @@ export async function route(i, env) {
   if (i.type === 5) return { later: () => formSent(i, env), ephemeral: true }; // the only form is the application
   if (i.type === 3) {
     const [kind, a, b, c] = i.data.custom_id.split(':');
-    if (kind === 'role') return { later: () => roleClick(a, i, env), ephemeral: true };
+    // pressed in someone's private reply: change that reply instead of adding another
+    if (kind === 'role') return { later: () => roleClick(a, i, env), ephemeral: true, update: !!(i.message?.flags & EPHEMERAL) };
+    if (kind === 'mine') return { now: getSetup(env).then(({ roles }) => ({ type: 4, data: myRoles(new Set(i.member.roles), roles) })) };
     if (kind === 'lfg') return { now: lfgClick(a, b, Number(c), i.member.user.id, i.message) };
     if (kind === 'join' && a === 'apply') return { now: applyClick(i, env) };
     if (kind === 'join' && (a === 'yes' || a === 'no')) return decide(a === 'yes', b, i, env);
