@@ -58,7 +58,7 @@
 html { -webkit-text-size-adjust: 100%; scrollbar-color: var(--line) var(--bg); }
 body {
   margin: 0; background: var(--bg); color: var(--text);
-  font: var(--fs-body)/1.5 var(--body); font-variant-numeric: tabular-nums;
+  font: var(--fs-body)/1.5 var(--body);
   -webkit-font-smoothing: antialiased; caret-color: var(--magenta);
 }
 ::selection { background: var(--magenta); color: var(--on-color); }
@@ -71,6 +71,8 @@ svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor;
 .muted { color: var(--muted); }
 :focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; border-radius: 6px; }
 h1, h2, h3 { margin: 0; font-weight: 600; }
+/* equal-width digits only where figures line up or tick; on running text they also stretch Rubik's brackets: "( Saturn )" */
+dd, .count, .cd, .world .v, .hs-score, .hiscore li::before, .pv, .ducats, .drops .ch, .jump b, .nav-n { font-variant-numeric: tabular-nums; }
 
 /* ---------- header ---------- */
 .top {
@@ -120,39 +122,54 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
   .nav a { padding: 0 8px; }
 }
 
-/* ---------- live strip: dark, with cyan only where something is live ---------- */
+/* ---------- live strip: a status board. Each world keeps its place, so nothing scrolls, moves or gets cut off ---------- */
 .ticker {
-  display: flex; gap: 24px; align-items: center; overflow-x: auto; scrollbar-width: none;
-  padding: 0 0 0 24px; min-height: 40px; font-size: var(--fs-meta); white-space: nowrap;
-  background: var(--panel); color: var(--text-2); border-bottom: 1px solid var(--line-soft);
+  position: relative; z-index: 15; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-height: 56px; padding: 4px 24px; background: var(--panel); border-bottom: 1px solid var(--line-soft); font-size: var(--fs-meta);
 }
-.ticker::-webkit-scrollbar { display: none; }
-.ticker .cd { color: var(--muted); }
-.tick { display: inline-flex; gap: 8px; align-items: center; color: var(--text-2); }
-.tick b { color: var(--text); font-weight: 600; }
-.tick b[class^="st-"] { color: var(--cyan); text-transform: capitalize; }
+.worlds { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; flex: 1; max-width: 1040px; min-width: 0; }
+/* the hover surface reaches 12px past the text, so the names line up with the logo above */
+.ticker > .worlds { margin-left: -12px; }
+.ticker > .worlds > .muted { padding-left: 12px; white-space: nowrap; }
+.world { display: block; min-width: 0; padding: 4px 12px; border-radius: var(--r-sm); line-height: 20px; text-decoration: none; transition: background-color .15s; }
+.world .k, .world .v { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k { color: var(--muted); font-size: var(--fs-meta); }
+.world .v { color: var(--text-2); }
+.world b { color: var(--text); font-weight: 600; text-transform: capitalize; }
+.world .cd { color: inherit; }
+a.world:hover, .live-row:hover { background: var(--raise); }
+/* cyan marks the one thing that's only sometimes there: Baro, while he's here */
+.dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 2px; background: var(--cyan); }
+.more-live { display: inline-flex; align-items: center; gap: 8px; flex: none; height: 36px; padding: 0 12px; border: 0; border-radius: var(--r-ctl); background: var(--raise); color: var(--text); font-size: var(--fs-meta); font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color .15s; }
+.more-live:hover { background: var(--line); }
+.more-live .i { transition: transform .15s var(--ease); }
+.more-live[aria-expanded="true"] { background: var(--line); }
+.more-live[aria-expanded="true"] .i { transform: rotate(180deg); }
+.more-live[hidden], .live-menu[hidden] { display: none; }
+.live-menu { position: absolute; top: calc(100% - 4px); right: 24px; width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 220px); overflow-y: auto; overscroll-behavior: contain; padding: 8px; background: var(--surface); border: 2px solid var(--line); border-radius: var(--r); animation: drop .15s var(--ease); }
+@keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
+.live-menu .label { margin: 12px 12px 4px; }
+.live-menu > .label:first-of-type { margin-top: 4px; }
+.live-menu ul { list-style: none; margin: 0; padding: 0; }
+.live-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; align-items: center; padding: 8px 12px; border-radius: var(--r-sm); text-decoration: none; line-height: 20px; transition: background-color .15s; }
+.live-row .k { grid-column: 1; }
+.live-row b { grid-column: 1; font-size: var(--fs-ui); font-weight: 500; }
+.live-row .cd { grid-column: 2; grid-row: 1 / span 2; }
+.all-live { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding: 12px; border-top: 1px solid var(--line-soft); color: var(--magenta-ink); font-size: var(--fs-ui); font-weight: 600; text-decoration: none; }
+.all-live:hover { color: var(--text); }
+.menu-worlds { display: none; }
+/* the live page lists all of it already */
+body.live .more-live { display: none; }
 /* a search for "incarnon", "baro"…: one row above the results that opens the live card */
 .live-hint { display: grid; grid-template-columns: 16px minmax(0, 1fr) 16px; gap: 12px; align-items: center; margin: 0 0 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--panel); color: var(--text-2); text-decoration: none; transition: border-color .15s var(--ease), background-color .15s var(--ease); }
 .live-hint:hover { border-color: var(--cyan); color: var(--text); }
 .live-hint .i:first-child { color: var(--cyan); }
 .live-hint b { display: block; color: var(--text); font-weight: 500; }
 .live-hint small { display: block; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
-/* strip items are links to their card in the live panel: quiet until hovered */
-a.tick { text-decoration: none; border-radius: var(--r-xs); }
-a.tick:hover b, a.tick:hover { color: var(--text); }
-a.tick:hover b { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line); }
-a.tick:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
 /* the live card a strip item opened is outlined for a moment */
 #live .card:focus { outline: none; }
 #live .card.flash { animation: flash 1.6s var(--ease); }
 @keyframes flash { 0%, 40% { box-shadow: 0 0 0 2px var(--yellow); } 100% { box-shadow: 0 0 0 2px transparent; } }
-.tick .dot { width: 8px; height: 8px; border-radius: 2px; background: var(--cyan); }
-.tick .dot.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--faint); }
-/* "See all" stays pinned to the strip's right edge: the strip is cut off there, and this opens everything */
-.tick-more { align-self: stretch; position: sticky; right: 0; margin-left: auto; padding: 0 24px 0 32px; gap: 4px; background: linear-gradient(90deg, transparent, var(--panel) 24px); color: var(--text); font-weight: 600; }
-.tick-more:hover span { text-decoration: underline; text-underline-offset: 3px; }
-body.live .tick-more { display: none; }
-
 /* ---------- layout ---------- */
 .layout {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px;
@@ -186,12 +203,16 @@ h1 { font: 400 var(--fs-page)/1.2 var(--marquee); overflow: hidden; text-overflo
 .chip::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--hue, var(--faint)); }
 .chip:hover { color: var(--text); border-color: #4a3a82; }
 .chip[aria-pressed="true"] { background: var(--magenta); border-color: var(--magenta); color: var(--on-color); }
+.chip[data-cat="all"]::before { display: none; }
 .chip[aria-pressed="true"]::before { outline: 1.5px solid var(--on-color); }
 
 .filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 16px; font-size: var(--fs-meta); color: var(--muted); }
 .toggle { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; transition: color .15s; }
 .toggle:hover, .toggle:has(input:checked) { color: var(--text); }
-.toggle input { accent-color: var(--magenta); margin: 0; width: 16px; height: 16px; cursor: pointer; }
+.toggle input { appearance: none; flex: none; display: grid; place-items: center; margin: 0; width: 20px; height: 20px; border: 2px solid var(--line); border-radius: var(--r-xs); background: var(--surface); cursor: pointer; transition: border-color .15s, background-color .15s; }
+.toggle:hover input { border-color: #4a3a82; }
+.toggle input:checked { background: var(--magenta); border-color: var(--magenta); }
+.toggle input:checked::after { content: ""; width: 5px; height: 10px; margin-top: -2px; border: solid var(--on-color); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .cat-pick { display: none; }
 .sort { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
 .sort select, .cat-pick select { height: 32px; background: var(--surface); border: 2px solid var(--line); border-radius: var(--r-sm); padding: 0 8px; cursor: pointer; }
@@ -273,7 +294,7 @@ a.badge.live:hover { background: #7ff0f2; }
 .marquee .actions { margin-top: 16px; }
 .marquee .btn { background: rgba(18, 13, 34, .82); border-color: transparent; color: var(--text); }
 .marquee .btn:hover { background: var(--on-color); border-color: transparent; }
-.marquee .btn.primary { background: var(--on-color); color: var(--text); }
+.marquee .btn.primary { background: var(--on-color); border-color: transparent; color: var(--text); }
 .marquee .btn.primary svg.i { color: var(--magenta); }
 .marquee .btn.on { background: transparent; border-color: var(--on-color); color: var(--on-color); }
 .marquee .btn.done { background: var(--on-color); color: var(--lime); }
@@ -375,7 +396,7 @@ a.badge.live:hover { background: #7ff0f2; }
 .unnamed { color: var(--faint); }
 
 /* the answer in the item header: a mod's effect at max rank, prices, and set-or-parts */
-.answer { margin: 16px 0 0; padding: 12px 16px; border-radius: var(--r-sm); background: rgba(18, 13, 34, .86); color: var(--text); max-width: 64ch; }
+.answer { margin: 16px 0 0; padding: 12px 16px; border-radius: var(--r-sm); background: rgba(18, 13, 34, .86); color: var(--text); }
 .answer-k { margin: 0 0 4px; font-size: var(--fs-meta); font-weight: 500; color: var(--muted); }
 .answer .modlines { font-weight: 600; }
 .answer .modlines + #price { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -385,6 +406,7 @@ a.badge.live:hover { background: #7ff0f2; }
 .answer-grid dd { margin: 4px 0 0; font-size: var(--fs-score-lg); font-weight: 600; line-height: 1.2; color: var(--yellow); }
 .answer-grid dd .none { font: 500 var(--fs-ui)/1.6 var(--body); color: var(--muted); }
 .answer-note { margin: 8px 0 0; color: var(--text-2); font-size: var(--fs-meta); line-height: 1.45; max-width: 60ch; }
+.answer-note + .answer-note { margin-top: 4px; }
 #price > .answer-note:first-child { margin-top: 0; }
 .answer-note b { color: var(--text); font-weight: 600; }
 .answer-note a { color: var(--magenta-ink); font-weight: 600; text-decoration: none; }
@@ -443,8 +465,8 @@ a.pill:hover { border-color: var(--magenta); color: var(--magenta-ink); }
 /* "N more relics / fissures" disclosure under a board */
 .more-list > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; color: var(--magenta-ink); font-weight: 600; font-size: var(--fs-meta); }
 .more-list > summary::-webkit-details-marker { display: none; }
-.more-list > summary::after { content: ""; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); margin-left: 4px; }
-.more-list[open] > summary::after { transform: rotate(-135deg) translateY(-2px); }
+.more-list > summary::after, .how summary::after { content: ""; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); margin-left: 4px; }
+.more-list[open] > summary::after, .how[open] summary::after { transform: rotate(-135deg) translateY(-2px); }
 .more-list > .hiscore { margin-top: 8px; }
 .vaulted-drops { margin: 4px 0 0 44px; }
 .vaulted-drops > summary { color: var(--muted); font-weight: 500; }
@@ -468,7 +490,6 @@ a.pill:hover { border-color: var(--magenta); color: var(--magenta-ink); }
 /* old game data: said once at the top of the live panel; cycles that are over go grey */
 .stale-note { margin: 0 0 12px; padding: 12px 16px; border-radius: var(--r-sm); border: 1.5px dashed var(--line); color: var(--text-2); font-size: var(--fs-meta); }
 .cycle.old .state, .cycle.old .left { color: var(--faint); }
-.ticker:focus-visible { outline: 2px solid var(--yellow); outline-offset: -4px; border-radius: 0; }
 p { text-wrap: pretty; }
 /* the part a search pointed at */
 .part.hit { margin: 0 -8px; padding: 12px 8px; border-radius: var(--r-sm); background: var(--magenta-wash); }
@@ -489,7 +510,8 @@ p { text-wrap: pretty; }
 /* Farm now settings and the "how scores work" note */
 .farm-set { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .how { margin-top: 12px; font-size: var(--fs-meta); color: var(--text-2); max-width: 68ch; }
-.how summary { cursor: pointer; color: var(--muted); width: fit-content; }
+.how summary { display: flex; align-items: center; gap: 4px; list-style: none; cursor: pointer; color: var(--muted); width: fit-content; }
+.how summary::-webkit-details-marker { display: none; }
 .how summary:hover { color: var(--text); }
 .how p { margin: 8px 0 0; line-height: 1.6; }
 /* on the coloured header everything reads in the dark ink */
@@ -510,6 +532,8 @@ p { text-wrap: pretty; }
 .list { list-style: none; margin: 0; padding: 0; font-size: var(--fs-ui); }
 .list li { padding: 8px 0; border-top: 1px solid var(--line-soft); }
 .list li:first-child { border-top: 0; padding-top: 0; }
+.card > .list:last-child > li:last-child, .card > .baro-inv:last-child > li:last-child, .card > .wish-list:last-child > li:last-child { padding-bottom: 0; }
+.list li > b { font-weight: 600; }
 .list .node { color: var(--muted); font-size: var(--fs-meta); }
 .list .sub { color: var(--text-2); font-size: var(--fs-meta); margin-top: 2px; }
 
@@ -537,7 +561,7 @@ p { text-wrap: pretty; }
 .icon-btn:hover { background: var(--raise); color: var(--text); }
 
 /* ---------- footer ---------- */
-.foot { max-width: 1360px; margin: 0 auto; padding: 20px 24px 48px; color: var(--faint); font-size: var(--fs-meta); border-top: 1px solid var(--line-soft); }
+.foot { width: min(1312px, 100% - 48px); margin: 0 auto; padding: 20px 0 48px; color: var(--faint); font-size: var(--fs-meta); border-top: 1px solid var(--line-soft); }
 .foot p { margin: 4px 0; }
 .foot a { color: var(--muted); }
 .foot a:hover { color: var(--text); }
@@ -549,8 +573,8 @@ p { text-wrap: pretty; }
   .side-pane { position: static; max-height: none; overflow: visible; display: none; }
   body.item .side-pane, body.live .side-pane { display: block; }
   body.item .list-pane, body.live .list-pane { display: none; }
-  .ticker { min-height: 44px; cursor: pointer; }
-  .tick-more { padding: 0 16px 0 32px; }
+  .world.baro { display: none; }
+  .has-baro::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--cyan); }
   /* the menu is a labelled bar at the bottom of the screen, always in reach */
   .nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0; gap: 4px; padding: 4px 8px calc(4px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
   .nav a { position: relative; flex: 1 1 0; min-width: 0; height: 52px; flex-direction: column; justify-content: center; gap: 4px; padding: 0 2px; font-size: var(--fs-micro); line-height: 1.2; white-space: nowrap; }
@@ -566,6 +590,31 @@ p { text-wrap: pretty; }
   .detail-close .d { display: none; }
   .detail-close .m { display: inline-flex; }
 }
+/* narrow strip: the three worlds with the most to plan around; the menu has all six */
+@media (max-width: 1240px) {
+  .ticker .world { padding: 4px 8px; }
+  .ticker > .worlds { grid-auto-columns: auto; justify-content: space-between; gap: 0; margin-left: -8px; }
+  .ticker > .worlds > .muted { padding-left: 8px; }
+}
+@media (max-width: 960px) {
+  .lbl-w { display: none; }
+  .more-live { gap: 4px; padding: 0 8px; }
+  /* ends above the bottom menu bar */
+  .live-menu { max-height: calc(100dvh - 256px); }
+}
+@media (max-width: 760px) {
+  .ticker { gap: 8px; padding: 4px 16px; }
+  .ticker > .worlds { margin-left: -4px; }
+  .ticker > .worlds .world { padding: 4px; }
+  .ticker > .worlds > .world:nth-child(n + 4) { display: none; }
+  .ticker > .worlds > .muted { padding-left: 4px; }
+  .more-live { height: 44px; }
+  .live-menu { right: 16px; }
+  .live-menu > .menu-worlds + .label { margin-top: 12px; }
+  .menu-worlds { display: block; }
+  .menu-worlds .worlds { grid-auto-flow: row; grid-template-columns: repeat(3, auto); gap: 4px 0; }
+  .menu-worlds .worlds { padding: 0 4px; }
+}
 @media (max-width: 600px) {
   /* logo and nav share the first row, which scrolls away; only the search row stays stuck (12px padding + 44px row + 8px gap) */
   .top { padding: 12px 16px; gap: 8px; flex-wrap: wrap; top: -64px; }
@@ -577,8 +626,8 @@ p { text-wrap: pretty; }
   .brand b { align-self: end; }
   .brand small { align-self: start; }
   .search kbd { display: none; }
-  .layout, .foot { padding-left: 16px; padding-right: 16px; }
-  .ticker { padding-left: 16px; gap: 20px; }
+  .layout { padding-left: 16px; padding-right: 16px; }
+  .foot { width: calc(100% - 32px); }
   /* the item's buttons fit one row: short labels, no external-link marks, Copy link as an icon */
   .marquee .actions { flex-wrap: nowrap; }
   .marquee .btn { padding: 0 12px; min-width: 44px; justify-content: center; }
@@ -598,7 +647,6 @@ p { text-wrap: pretty; }
   .sort { order: -1; }
   .cat-pick select, .sort select { flex: 1; width: 0; min-width: 0; height: 44px; color: var(--text); font-size: var(--fs-body); }
   .toggle { min-height: 40px; }
-  .toggle input { width: 20px; height: 20px; }
   .card { padding: 16px; }
   .marquee .hero { grid-template-columns: 76px minmax(0, 1fr); gap: 12px; }
   .thumb.lg { width: 76px; height: 76px; }
@@ -644,6 +692,8 @@ p { text-wrap: pretty; }
   .baro-inv { max-height: none; overflow: visible; }
 }
 @media (max-width: 359px) {
+  .ticker > .worlds > .world:nth-child(n + 3) { display: none; }
+  .menu-worlds .worlds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cat-pick select, .sort select { padding: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
