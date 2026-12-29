@@ -396,15 +396,49 @@ const isOwnBlueprint = (it, p) => norm(p.n) === norm(it.n + ' Blueprint');
 function marketURL(slug) { return `https://warframe.market/items/${encodeURIComponent(slug)}`; }
 
 // ---------- how to get it: a written route built from the data ----------
+// vendors (wiki data and Syndicate offerings): [vendor, cost, currency, 1 when it's the blueprint that's sold, rank needed]
+const priceOf = ([, cost, cur]) => `${cost != null ? `${fmt(cost)} ` : ''}${esc(cur)}`;
+// "Red Veil (Exalted) for 125,000 Standing", or "NecraLoid (Clearance Modus, Standing)" when the price isn't known.
+// Shops are alternatives, so they're joined with "or"
+function vendorLine(sold, lead) {
+  const shown = sold.slice(0, 2).map(s => (s[1] != null
+    ? `${esc(s[0])}${s[4] ? ` (${esc(s[4])})` : ''} for ${priceOf(s)}`
+    : `${esc(s[0])} (${[s[4], s[2]].filter(Boolean).map(esc).join(', ')})`));
+  const more = sold.length > 2 ? `, plus ${sold.length - 2} more` : '';
+  return `${lead || (sold[0][3] ? 'The blueprint is sold by' : 'Sold by')} ${shown.join(' or ')}${more}.`;
+}
+// weapon families whose source is the same for every member, known from the name
+const WEAPON_CATS = new Set(['primary', 'secondary', 'melee', 'archwing', 'companion']);
+function familyLine(it) {
+  if (!WEAPON_CATS.has(it.cat) || it.prime) return '';
+  if (/^Kuva /.test(it.n)) return 'Earned from a Kuva Lich that carries it.';
+  if (/^Tenet /.test(it.n)) return 'Earned from a Sister of Parvos who carries it.';
+  if (/^(Dual )?Coda /.test(it.n)) return 'Earned from a Technocyte Coda that carries it.';
+  if (/^Prisma /.test(it.n)) return 'Baro Ki’Teer sells it on some visits.';
+  if (/ (Wraith|Vandal)$/.test(it.n)) return 'It comes from limited-time sources: events, invasions or Baro Ki’Teer.';
+  if (/^Mk1-/.test(it.n)) return 'Sold in the in-game Market for credits.';
+  if (/^Dex /.test(it.n)) return 'A Warframe anniversary gift.';
+  return '';
+}
+// when the data has no source at all
+const noSource = it => `No source in our data${it.tradable ? ', but you can trade for it' : ''}. The wiki may know more.`;
+
 function howToGet(it) {
   const lines = [];
+  const family = familyLine(it);
+  // the family's source, then any vendor; a Tenet weapon a vendor sells is Ergo Glast's, not a Sister's
+  const famOrVendor = () => {
+    if (!it.sold?.length) return family;
+    if (/^Tenet /.test(it.n)) return vendorLine(it.sold);
+    return [family, vendorLine(it.sold)].filter(Boolean).join(' ');
+  };
   const parts = (it.parts || []).filter(p => p.drops?.length || p.ducats || isOwnBlueprint(it, p));
   const tiers = openFissures();
   if (FOUNDERS.has(it.n)) {
     lines.push('A 2012–2013 Founders reward. It can’t be traded or obtained now.');
   } else if (isPrimed(it)) {
     const here = liveSources().get(it._name)?.startsWith('Baro');
-    lines.push(here ? 'Baro has it this visit, or trade for it.' : 'Baro sells it on some visits, or trade for it.');
+    lines.push(here ? 'Baro Ki’Teer has it this visit. You can also trade for it.' : 'Baro Ki’Teer sells it on some visits. You can also trade for it.');
   } else if (it.parts?.length && it.prime) {
     if (it.vaulted) {
       lines.push('Vaulted, so trade for it.');
@@ -423,7 +457,7 @@ function howToGet(it) {
     if (bp?.drops?.length) lines.push(`The blueprint drops from ${locLink(bp.drops[0].l)}${bp.drops[0].ch ? ` (${bp.drops[0].ch}%)` : ''}.`);
     else if (it.bpDrops?.length) lines.push(`The blueprint drops from ${locLink(it.bpDrops[0].l)}${it.bpDrops[0].ch ? ` (${it.bpDrops[0].ch}%)` : ''}.`);
     else if (it.build?.bp) lines.push(`Buy the blueprint from the in-game Market for ${fmt(it.build.bp)} credits.`);
-    else lines.push('The blueprint isn’t a mission drop or sold for credits. Check the wiki for its source.');
+    else lines.push(famOrVendor() || 'Where the blueprint comes from isn’t in our data. The wiki may know.');
     const where = [...new Set(it.parts.filter(p => !isOwnBlueprint(it, p) && p.drops?.length).map(p => p.drops[0].l))];
     if (where.length) {
       const shown = where.slice(0, 3).map(locLink), extra = where.length - 3;
@@ -437,13 +471,61 @@ function howToGet(it) {
     const where = best.id ? link(best.id, best.l) : locLink(best.l);
     const odds = !best.ch ? `Best odds: ${where}.` : tied > 1 ? `Best odds: ${best.ch}%, at ${where} and ${tied - 1} more.` : `Best odds: ${where} at ${best.ch}%.`;
     lines.push(`It drops in ${it.drops.length >= 12 ? 'many places' : `${it.drops.length} ${it.drops.length === 1 ? 'place' : 'places'}`}. ${odds}${it.tradable ? ' You can also trade for it.' : ''}`);
+    if (it.sold?.length) lines.push(vendorLine(it.sold, 'Or buy it from'));
   } else if (it.cat === 'relic') {
     // an unvaulted relic needs no sentence: the list of where it drops follows
     if (it.vaulted) lines.push('Vaulted. Trade for one or wait for Prime Resurgence.');
-  } else if (it.cat !== 'resource') {
-    lines.push(`Not a mission drop. Check the wiki for its source${it.tradable ? ', or trade for it' : ''}.`);
+    if (it.sold?.length) lines.push(vendorLine(it.sold));
+  } else if (it.cat !== 'resource' || it.sold?.length) {
+    const src = famOrVendor();
+    lines.push(src ? `${src}${it.tradable && !/trade/.test(src) ? ' You can also trade for it.' : ''}` : noSource(it));
   }
+  // Prime Resurgence and other shops that sell a Prime item or a Primed mod
+  if ((it.prime || isPrimed(it)) && it.sold?.length && !FOUNDERS.has(it.n)) lines.push(vendorLine(it.sold, 'Also sold by'));
   return lines;
+}
+
+// ---------- resources: where to farm them ----------
+// Planet resource tables and node details come from the Warframe wiki (CC BY-SA); enemy odds from DE's drop tables.
+// The build ranks the nodes: a Dark Sector's resource bonus first, then endless mission type, then lower level.
+// "on Ceres or Saturn", but "in the Void"
+const orList = xs => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}`);
+function wherePlaces(planets) {
+  const inside = planets.filter(p => /^(Void|Kuva Fortress)$/.test(p)).map(p => `the ${p}`);
+  const on = planets.filter(p => !/^(Void|Kuva Fortress)$/.test(p));
+  return [on.length && `on ${orList(on)}`, inside.length && `in ${orList(inside)}`].filter(Boolean).join(', or ');
+}
+function farmCard(it, f) {
+  const lines = [];
+  if (f.planets?.length) {
+    const rar = f.rarity ? ` It’s ${/^[aeiou]/i.test(f.rarity) ? 'an' : 'a'} ${f.rarity.toLowerCase()} drop${f.amt ? `, ${f.amt[0]}–${f.amt[1]} at a time` : ''}.` : '';
+    // planets in the order of their best farming spot
+    const order = p => { const k = (f.spots || []).findIndex(sp => sp.planet === p); return k < 0 ? 99 : k; };
+    const planets = [...f.planets].sort((a, b) => order(a) - order(b));
+    lines.push(`Any enemy ${wherePlaces(planets)} can drop it.${rar}`);
+  } else if (f.enemies?.length) {
+    lines.push('Only the sources below drop it.');
+  }
+  if (it.sold?.length) lines.push(vendorLine(it.sold, 'You can also buy it from'));
+  if (it.tradable) lines.push('You can also trade for it.');
+  // three spots up front, the rest folded, so the card answers without a wall of rows
+  const spotRow = sp => `<li>
+      <span class="loc"><span><b class="node">${esc(sp.n)}</b>, ${esc(sp.planet)}<small class="spot-meta">${[sp.ds != null ? `Dark Sector ${sp.type}` : sp.type, sp.enemy, sp.lo != null ? `level ${sp.lo}–${sp.hi}` : ''].filter(Boolean).map(esc).join(' · ')}</small></span></span>
+      <span class="ch">${sp.ds ? `<b>+${sp.ds}%</b><span class="ch-unit"> resources</span>` : ''}</span></li>`;
+  const restSpots = (f.spots || []).slice(3);
+  const spots = f.spots?.length ? `<div class="label">Best places to farm</div><ul class="drops flat spots">${f.spots.slice(0, 3).map(spotRow).join('')}</ul>
+    ${restSpots.length ? `<details class="more-list"><summary>${restSpots.length} more ${restSpots.length === 1 ? 'place' : 'places'}</summary><ul class="drops flat spots">${restSpots.map(spotRow).join('')}</ul></details>` : ''}
+    <p class="note">Ranked by Dark Sector resource bonus, then endless missions (more enemies), then level. Planet and node data from the <a href="https://wiki.warframe.com/w/Resources" target="_blank" rel="noopener">Warframe Wiki</a> (CC BY-SA).</p>` : '';
+  const boostRow = (k, v) => `<li><span class="loc">${k}</span><span class="ch">${v}</span></li>`;
+  const boosters = f.boost != null || f.chance != null ? `<div class="label">Boosters</div><ul class="drops flat">
+      ${f.boost != null ? boostRow('Resource Booster', f.boost ? '<b>Doubles</b> each pickup' : 'No effect') : ''}
+      ${f.chance != null ? boostRow('Resource Drop Chance Booster', f.chance ? '<b>Doubles</b> how often it drops' : 'No effect') : ''}</ul>` : '';
+  const enemies = f.enemies?.length ? `<div class="label">Dropped by</div><ul class="drops flat">${f.enemies.map(([n, ch]) => `<li><span class="loc">${esc(n)}</span><span class="ch"><b>${ch}%</b></span></li>`).join('')}</ul>
+    <p class="note">Odds from DE’s drop tables, out of that source’s resource drops.${f.moreEnemies ? ` ${fmt(f.moreEnemies)} more ${f.moreEnemies === 1 ? 'source drops' : 'sources drop'} it at ${f.moreMax}% or less.` : ''}</p>` : '';
+  const missions = it.drops?.length ? `<div class="label">Mission rewards and caches</div><ul class="drops flat">${dropsHTML(it.drops, 4)}</ul>` : '';
+  return `<div class="card"><h2>How to get it</h2>
+    ${lines.length ? `<div class="route">${lines.map(l => `<p>${l}</p>`).join('')}</div>` : ''}
+    ${spots}${missions}${enemies}${boosters}</div>`;
 }
 
 function renderDetail(it) {
@@ -488,9 +570,12 @@ function renderDetail(it) {
       ${it.m ? `<a class="btn" href="${marketURL(it.m)}" target="_blank" rel="noopener"><span class="lbl-l">warframe.market</span><span class="lbl-s">Market</span> ${icon('external', 'ext')}</a>` : ''}
       <button class="btn" id="copy-link" type="button" aria-label="Copy link">${icon('link')} <span class="lbl-l">Copy link</span></button>
     </div></div>`);
+  // a resource's farming card names its planets, so the description's "Location:" line would repeat them
+  const farm = it.cat === 'resource' && it.farm;
+  const desc = farm?.planets?.length ? (it.desc || '').replace(/\s*Location:[\s\S]*$/i, '').trim() : it.desc;
   // answer first: description and facts follow the route
-  const infoCard = it.desc || facts ? `<div class="card info"><h2>About</h2>
-    ${it.desc ? `<p class="desc" style="margin-top:0">${esc(it.desc)}</p>` : ''}
+  const infoCard = desc || facts ? `<div class="card info"><h2>About</h2>
+    ${desc ? `<p class="desc" style="margin-top:0">${esc(desc)}</p>` : ''}
     ${facts ? `<dl class="facts">${facts}</dl>` : ''}</div>` : '';
 
   const route = howToGet(it);
@@ -498,13 +583,16 @@ function renderDetail(it) {
   const partDrops = drops => (drops.every(d => d.id && d.vaulted)
     ? `<details class="more-list vaulted-drops"><summary>${drops.length} ${drops.length === 1 ? 'relic' : 'relics'} · all vaulted</summary><ul class="drops">${dropsHTML(drops, drops.length, false)}</ul></details>`
     : `<ul class="drops">${dropsHTML(drops)}</ul>`);
-  if (it.parts?.length) {
+  if (farm) s.push(farmCard(it, farm));
+  // a farmable resource's recipe matters only when its blueprint has a known source
+  const bpKnown = it.parts?.some(p => isOwnBlueprint(it, p) && p.drops?.length) || it.bpDrops?.length || it.build?.bp;
+  if (it.parts?.length && !(farm?.planets?.length && !bpKnown)) {
     // components first, crafting resources (Orokin Cell, Neurodes) after
     const isRes = p => state.byName.get(norm(p.n))?.cat === 'resource';
     const parts = [...it.parts].sort((a, b) => isRes(a) - isRes(b));
     const relicOdds = it.parts.some(p => p.drops?.some(d => d.id && d.chR != null));
     const partPrices = it.parts.some(p => p.m && p.ducats);
-    s.push(`<div class="card"><h2>How to get it</h2>
+    s.push(`<div class="card"><h2>${farm ? 'Or craft it' : 'How to get it'}</h2>
       ${route.length ? `<div class="route">${route.map(l => `<p>${l}</p>`).join('')}</div>` : ''}
       <div class="label">Parts${it.build?.credits ? ` <span class="muted">· ${fmt(it.build.credits)} credits${it.build.time ? ` and ${fmtTime(it.build.time)}` : ''} to build</span>` : ''}${relicOdds ? ` <span class="muted">· relic odds Intact${ARROW}Radiant</span>` : ''}${partPrices ? ' <span class="muted">· ≈ daily average price</span>' : ''}</div>
       ${parts.map(p => {
@@ -515,7 +603,7 @@ function renderDetail(it) {
           <div class="part-val">${p.m && p.ducats ? `<span class="pp" data-p48="${esc(p.m)}" data-ducats="${p.ducats}"></span>` : ''}${p.ducats ? `<span class="ducats">${p.ducats} ducats</span>` : ''}</div></div>
           ${src}</div>`;
       }).join('')}</div>`);
-  } else if (route.length && it.cat !== 'relic') {
+  } else if (route.length && it.cat !== 'relic' && !farm) {
     s.push(`<div class="card"><h2>How to get it</h2><div class="route">${route.map(l => `<p>${l}</p>`).join('')}</div>
       ${it.drops?.length && it.cat !== 'relic' ? `<div class="label">${it.cat === 'resource' ? 'Drops from' : 'All sources'}</div><ul class="drops flat">${dropsHTML(it.drops, 6)}</ul>` : ''}</div>`);
   }
@@ -524,8 +612,7 @@ function renderDetail(it) {
 
   if (it.rewards?.length) {
     const RAR = { Common: ['Com', 'var(--common)'], Uncommon: ['Unc', 'var(--uncommon)'], Rare: ['Rare', 'var(--rare)'] };
-    // the item data mislabels relic rewards, so rarity comes from the Intact chance (25.33% common, 11% uncommon, 2% rare)
-    const rarityOf = r => (r.ch >= 20 ? 'Common' : r.ch >= 5 ? 'Uncommon' : 'Rare');
+    const rarityOf = rewardRarity;
     s.push(`<div class="card"><h2>Rewards <small>odds Intact${ARROW}Radiant · ≈ daily average price</small></h2>
       ${hiscore(it.rewards.map(r => ({
         tag: RAR[rarityOf(r)][0], hue: RAR[rarityOf(r)][1],
@@ -572,7 +659,7 @@ function renderDetail(it) {
       ${it.abilities.map((a, i) => `<li><span class="n">${i + 1}</span><b>${esc(a.n)}</b><p>${esc(a.d)}</p></li>`).join('')}</ol></div>`);
   }
 
-  if (it.cat === 'resource' && !it.drops?.length) {
+  if (it.cat === 'resource' && !it.drops?.length && !farm?.planets?.length) {
     const where = it.desc?.match(/Location:\s*(.+)/i);
     if (where) s.push(`<div class="card"><h2>Where to find it</h2><p style="margin:0">${esc(where[1])}</p></div>`);
   }
@@ -647,15 +734,18 @@ async function fillPrices(it, view) {
     if (crossed) notes.push('Best buy is above cheapest sell, so one listing is probably stale. Check warframe.market before you trade.');
   } else if (median) cell(isSet ? 'set' : it.cat === 'relic' ? 'relic' : 'daily average', unitize('≈' + plat(median.p)));
 
-  // relic: average platinum per opening, at Intact and Radiant
+  // relic: average platinum per opening, Intact and Radiant, solo and in a squad of 4 (best of the four rewards)
   if (it.rewards?.some(r => r.m && p48.has(r.m))) {
-    const ev = key => it.rewards.reduce((t, r) => t + ((r[key] ?? r.ch) / 100) * (p48.get(r.m)?.p ?? 0), 0);
-    const intact = ev('ch'), radiant = ev('chR'), gain = radiant - intact;
-    cell('average value · Intact', unitize('≈' + plat(intact)));
-    cell('average value · Radiant', unitize('≈' + plat(radiant)));
+    const price = r => p48.get(r.m)?.p ?? 0;
+    const [i1, r1, i4, r4] = [[0, 1], [3, 1], [0, 4], [3, 4]].map(([k, n]) => relicValue(it.rewards, price, k, n));
+    twoCol = true;
+    cell('Intact · solo', unitize('≈' + plat(i1)));
+    cell('Radiant · solo', unitize('≈' + plat(r1)));
+    cell('Intact · squad of 4', unitize('≈' + plat(i4)));
+    cell('Radiant · squad of 4', unitize('≈' + plat(r4)));
     const o = openFor(openFissures(), it.tier), k = o.own.length + o.omnia.length;
     const where = [o.own.length && `${o.own.length} ${esc(it.tier)}`, o.omnia.length && `${o.omnia.length} Omnia`].filter(Boolean).join(' and ');
-    notes.push(`Radiant ${gain >= 0.5 ? `adds about ${plat(gain)} per opening` : 'barely changes the value'}.${k && !it.vaulted ? ` Open now in ${where} ${k === 1 ? 'fissure' : 'fissures'}: <a href="#/farm">see what to run</a>.` : ''}`);
+    notes.push(`Average value of one opening. In a squad, everyone can take the best reward shown. Radiant costs 100 Void Traces${r1 - i1 >= 0.5 ? ` and adds about ${plat(r1 - i1)} solo` : ', for little gain solo'}.${k && !it.vaulted ? ` Open now in ${where} ${k === 1 ? 'fissure' : 'fissures'}: <a href="#/farm">see what to run</a>.` : ''}`);
   }
 
   // set or parts: waits until every part has a price, then answers once
@@ -809,27 +899,57 @@ async function renderLocation(slug, view, from) {
   if (hit) scrollToHit(hit);
 }
 
+// ---------- relic value: refinement, squad and currency ----------
+// A relic holds three common, two uncommon and one rare reward. The game's chances per rarity at each refinement:
+const REFINES = ['Intact', 'Exceptional', 'Flawless', 'Radiant'];
+const TRACES = [0, 25, 50, 100]; // Void Traces it costs to refine an Intact relic
+const REFINE_CH = { Common: [25.33, 23.33, 20, 16.67], Uncommon: [11, 13, 17, 20], Rare: [2, 4, 6, 10] };
+// the item data mislabels relic rewards, so rarity comes from the Intact chance (25.33% common, 11% uncommon, 2% rare)
+const rewardRarity = r => (r.ch >= 20 ? 'Common' : r.ch >= 5 ? 'Uncommon' : 'Rare');
+const chanceAt = (r, k) => (k === 0 ? r.ch : k === 3 && r.chR != null ? r.chR : REFINE_CH[rewardRarity(r)][k]);
+// Average value of one opening. In a squad, each player opens the same relic and anyone can take the best of the
+// rewards shown, so the value is the average of the best of n openings:
+// P(the best is reward i) = (1 − chance of anything better)^n − (1 − chance of anything better − chance of i)^n
+function relicValue(rewards, valueOf, refine = 0, squad = 1) {
+  const rows = rewards.map(r => ({ p: chanceAt(r, refine) / 100, v: valueOf(r) })).sort((a, b) => b.v - a.v);
+  if (squad <= 1) return rows.reduce((t, x) => t + x.p * x.v, 0);
+  let better = 0, total = 0;
+  for (const x of rows) {
+    total += x.v * ((1 - better) ** squad - Math.max(0, 1 - better - x.p) ** squad);
+    better += x.p;
+  }
+  return total;
+}
+// ducats for a relic reward: the matching prime part ("X Chassis Blueprint" reward ↔ "X Chassis" part)
+const rewardDucats = x => (x.id && state.byId.get(x.id)?.parts?.find(p => partBase(p.n) === partBase(x.n))?.ducats) || 0;
+
+// Farm now settings, kept between visits
+const FARM_KEY = 'framedex-farm';
+const farmPrefs = (() => {
+  try { const p = JSON.parse(localStorage.getItem(FARM_KEY) || '{}'); return { refine: REFINES[p.refine] ? p.refine : 0, squad: p.squad === 4 ? 4 : 1, by: p.by === 'ducats' ? 'ducats' : 'plat' }; }
+  catch { return { refine: 0, squad: 1, by: 'plat' }; }
+})();
+const saveFarmPrefs = () => { try { localStorage.setItem(FARM_KEY, JSON.stringify(farmPrefs)); } catch { /* storage blocked */ } };
+
 // ---------- farm now ----------
-async function renderFarm(view) {
-  showDetail(`<div class="card">${closeLink()}<h2 class="page-title">Farm now</h2><p class="muted">Loading live missions and prices…</p></div>`, 'Farm now · Framedex');
+async function renderFarm(view, quiet = false) {
+  if (!quiet) showDetail(`<div class="card">${closeLink()}<h2 class="page-title">Farm now</h2><p class="muted">Loading live missions and prices…</p></div>`, 'Farm now · Framedex');
   const p48 = await load48();
   if (!ws) await liveReady;
   if (view !== state.view) return;
   const tiers = openFissures();
   const relics = state.items.filter(i => i.cat === 'relic' && !i.vaulted && i.rewards?.length);
-  const value = r => r.rewards.reduce((t, x) => t + (x.ch / 100) * (p48.get(x.m)?.p ?? 0), 0);
-  // fallback ranking when prices fail: ducats of the matching prime part ("X Chassis Blueprint" reward ↔ "X Chassis" part)
-  const ducatValue = r => r.rewards.reduce((t, x) => {
-    const part = x.id && state.byId.get(x.id)?.parts?.find(p => partBase(p.n) === partBase(x.n));
-    return t + (x.ch / 100) * (part?.ducats || 0);
-  }, 0);
   const havePrices = p48.size > 0;
+  // scores follow the settings: refinement, solo or squad of 4, platinum or ducats (ducats when prices didn't load)
+  const { refine, squad } = farmPrefs;
+  const byDucats = farmPrefs.by === 'ducats' || !havePrices;
+  const valueOf = byDucats ? rewardDucats : x => p48.get(x.m)?.p ?? 0;
 
   // per open tier: its relics ranked by value, and its fissures (closing soonest first); Omnia fissures take any relic.
   // Tiers keep the game's order (Lith to Omnia), so each one is where it was on the last visit
-  const score = v => (havePrices ? `≈${plat(v)}` : `≈${Math.round(v)}d`);
-  const topReward = r => [...r.rewards].sort((a, b) => (p48.get(b.m)?.p ?? 0) - (p48.get(a.m)?.p ?? 0))[0];
-  const ranked = relics.map(r => ({ r, v: havePrices ? value(r) : ducatValue(r) })).sort((a, b) => b.v - a.v);
+  const score = v => (byDucats ? `≈${Math.round(v)}d` : `≈${plat(v)}`);
+  const topReward = r => [...r.rewards].sort((a, b) => valueOf(b) - valueOf(a))[0];
+  const ranked = relics.map(r => ({ r, v: relicValue(r.rewards, valueOf, refine, squad) })).sort((a, b) => b.v - a.v);
   const tierRows = TIERS.map(tier => {
     const t = tiers.get(tier);
     if (!t || !(t.normal.length + t.hard.length + t.storm.length)) return null;
@@ -843,10 +963,22 @@ async function renderFarm(view) {
   // a jump row: every open tier and how many fissures it has, one tap from its board
   const jump = tierRows.length > 1 ? `<nav class="jump" aria-label="Fissure tiers">${tierRows.map(({ tier, list }) =>
     `<button type="button" data-jump="${esc(tier)}"><span class="hue" style="--hue:${TIER_HUE[tier]}"></span>${esc(tier)} <b>${list.length}</b></button>`).join('')}</nav>` : '';
+  // settings: what a score means, changed in place and remembered
+  const seg = (key, opts, label) => `<span class="seg" role="group" aria-label="${label}">${opts.map(([v, t]) =>
+    `<button type="button" data-farm="${key}:${v}" aria-pressed="${String(farmPrefs[key]) === String(v)}">${t}</button>`).join('')}</span>`;
+  const unit = byDucats ? 'ducats' : 'platinum';
+  const what = `${REFINES[refine]} opening${squad === 4 ? ', taking the best of a squad of 4' : ''}`;
+  const settings = `<div class="farm-set">
+      ${seg('refine', REFINES.map((t, k) => [k, t]), 'Refinement')}
+      ${seg('squad', [[1, 'Solo'], [4, 'Squad of 4']], 'Squad')}
+      ${havePrices ? seg('by', [['plat', 'Platinum'], ['ducats', 'Ducats']], 'Value in') : ''}</div>`;
+  const how = `<details class="how"><summary>How scores work</summary>
+      <p>Solo: each reward’s chance times its value, added up. That’s the average you get from one opening.</p>
+      <p>Squad of 4: four players open the same relic and each can take any reward shown, so the score is the average value of the best of the four.</p>
+      <p>Refining raises the odds of the uncommon and rare rewards, for Void Traces: Exceptional 25, Flawless 50, Radiant 100.</p>
+      <p>${byDucats ? 'Ducats: what each part trades for at a relay’s ducat kiosk, to spend at Baro Ki’Teer.' : `Prices: warframe.market daily averages${priceDay ? ` of ${fmtDay(priceDay)}` : ''}. Untradable rewards like Forma count as 0.`}</p></details>`;
   const html = [`<div class="card marquee" style="--hue:var(--violet)">${closeLink()}<h2 class="page-title">Farm now</h2>
-    <p class="sub" style="margin:8px 0 0;max-width:62ch">${havePrices
-      ? `Scores are average platinum per Intact opening, from warframe.market daily prices${priceDay ? ` of ${fmtDay(priceDay)}` : ''}.`
-      : 'Prices didn’t load, so scores are average ducats per Intact opening.'}</p>${jump}</div>`];
+    <p class="sub" style="margin:8px 0 0;max-width:62ch">${havePrices || byDucats ? `Average ${unit} per ${what}.` : ''}${!havePrices ? ' Prices didn’t load, so scores are in ducats.' : ''}</p>${settings}${how}${jump}</div>`];
 
   // the answer first: the three best relics you can open right now, and where (its own tier's fissure before an Omnia one)
   const seenRelic = new Set();
@@ -907,7 +1039,9 @@ async function renderFarm(view) {
     return `<li>${esc(i.desc)} <span class="node">${esc(i.node)}</span><div class="sub">${[a, d].filter(Boolean).join(' <span class="muted">or</span> ') || '<span class="muted">Credits only</span>'}</div></li>`;
   }).join('')}</ul></div>`);
 
-  showDetail(html.join(''), 'Farm now · Framedex');
+  // a settings change swaps the content without the entrance animation or a jump to the top
+  if (quiet) $('#detail').innerHTML = html.join('');
+  else showDetail(html.join(''), 'Farm now · Framedex');
 }
 
 // the world state sometimes lists the same invasion twice; show each once
@@ -1282,6 +1416,16 @@ function bind() {
       const id = u.dataset.unwish;
       wish.delete(id); saveWish(); renderClan(state.view);
       toast(`Removed ${state.byId.get(id)?.n || 'item'} from your wishlist.`, 'Undo', () => { wish.add(id); saveWish(); renderClan(state.view); });
+      return;
+    }
+    const fb = e.target.closest('[data-farm]');
+    if (fb) {
+      const [key, v] = fb.dataset.farm.split(':');
+      farmPrefs[key] = key === 'by' ? v : Number(v);
+      saveFarmPrefs();
+      // keep the reader where they were: the page re-renders in place
+      const y = window.scrollY;
+      renderFarm(state.view, true).then(() => { window.scrollTo(0, y); $(`#detail [data-farm="${CSS.escape(fb.dataset.farm)}"]`)?.focus({ preventScroll: true }); });
       return;
     }
     const j = e.target.closest('[data-jump]');

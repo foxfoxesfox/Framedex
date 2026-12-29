@@ -323,6 +323,10 @@ a.badge.live:hover { background: #7ff0f2; }
 .drops .ch b { color: var(--text); font-weight: 600; }
 .arrow { color: var(--faint); margin: 0 4px; }
 .drops.flat { padding: 0; margin: 0; }
+/* farming spots: node and planet, with mission type, enemy and level on a second line */
+.spots .node { color: var(--text); font-weight: 600; }
+.spot-meta { display: block; color: var(--muted); margin-top: 2px; }
+.spots li { padding: 8px 0; }
 .drops.flat li + li { border-top: 1px solid var(--line-soft); }
 /* the drop a location page was opened for */
 .drops.flat li.hit { margin: 0 -8px; padding: 4px 8px; border-radius: var(--r-sm); background: var(--magenta-wash); }
@@ -446,6 +450,21 @@ p { text-wrap: pretty; }
 .cycle .left { color: var(--muted); font-size: var(--fs-meta); }
 
 /* fissure type: an on/off switch, so it keeps the pill shape */
+/* Farm now settings and the "how scores work" note */
+.farm-set { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.how { margin-top: 12px; font-size: var(--fs-meta); color: var(--text-2); max-width: 68ch; }
+.how summary { cursor: pointer; color: var(--muted); width: fit-content; }
+.how summary:hover { color: var(--text); }
+.how p { margin: 8px 0 0; line-height: 1.6; }
+/* on the coloured header everything reads in the dark ink */
+.marquee .how, .marquee .how summary { color: var(--on-color); }
+.marquee .how summary { font-weight: 500; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(18, 13, 34, .45); }
+.marquee .how p { opacity: .9; }
+/* on the coloured header a pressed toggle takes the header's own colour, so no second bright colour joins it */
+.marquee .seg { background: var(--on-color); }
+.marquee .seg button { color: var(--text-2); }
+.marquee .seg button:hover { color: var(--text); }
+.marquee .seg button[aria-pressed="true"] { background: var(--hue, var(--magenta)); color: var(--on-color); }
 .seg { display: inline-flex; padding: 4px; gap: 2px; background: var(--bg); border-radius: 999px; }
 .seg button { background: none; border: 0; height: 28px; padding: 0 12px; border-radius: 999px; font-size: var(--fs-meta); font-weight: 500; color: var(--muted); cursor: pointer; transition: color .15s, background-color .15s; }
 .seg button:hover { color: var(--text); }
@@ -552,6 +571,10 @@ p { text-wrap: pretty; }
   .part-head .pp .badge { grid-column: 2; grid-row: 2; justify-self: start; }
   .part-head:has(.pp .badge) .pv { grid-column: 3; grid-row: 1; justify-self: end; }
   .part-head:has(.pp .badge) .ducats { grid-column: 3; grid-row: 2; justify-self: end; }
+  /* Farm now settings: each toggle spans the width, so "Radiant" never runs off the edge */
+  .ch-unit { display: none; }
+  .farm-set .seg { width: 100%; }
+  .farm-set .seg button { flex: 1 1 auto; padding: 0 8px; }
   /* the subtitle goes under the title instead of squeezing beside it */
   .live-title { flex-direction: column; align-items: flex-start; gap: 4px; }
   .btn { height: 40px; }

@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseLuaTable } from './lua-table.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'public', 'data', 'items.json');
@@ -111,6 +112,114 @@ const wfmSlug = (...refs) => { for (const r of refs) { const m = r && wfm.get(r)
 // prime parts and sets: id -> slug, so the client can read the bulk 48h price feed (keyed by market id)
 const wfmPrimeIds = Object.fromEntries(marketList.filter(m => m.prime).map(m => [m.id, m.slug]));
 
+// ---------- where to farm resources ----------
+// WFCD has no drop data for most resources (Orokin Cell, Neurodes...): normal enemies drop them from each planet's
+// resource table, which DE doesn't publish. The Warframe wiki keeps those tables as data, with every node's planet,
+// mission type, enemy, level and Dark Sector resource bonus (wiki content, CC BY-SA 4.0, credited on the site).
+// Boss drop chances come from DE's official drop tables (WFCD warframe-drop-data).
+// Saved to data/farm-sources.json, so a build that can't reach them (e.g. on Cloudflare) reuses the last copy.
+const FARM_SAVED = join(ROOT, 'data', 'farm-sources.json');
+const UA = { 'user-agent': 'Framedex/1.0 (Warframe fan site; https://wf.foxesvx.dev)' };
+async function loadFarmSources() {
+  try {
+    const get = async (url, as = 'text') => {
+      const res = await fetch(url, { headers: UA });
+      if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+      return res[as]();
+    };
+    const wiki = title => get(`https://wiki.warframe.com/index.php?title=${encodeURIComponent(title)}&action=raw`);
+    const [misSrc, resSrc, venSrc, avatar] = await Promise.all([
+      wiki('Module:Missions/data'), wiki('Module:Resources/data'), wiki('Module:Vendors/data'),
+      get('https://drops.warframestat.us/data/resourceByAvatar.json', 'json'),
+    ]);
+    const M = parseLuaTable(misSrc, misSrc.indexOf('local MissionData'));
+    const R = parseLuaTable(resSrc, resSrc.indexOf('local ResourceData'));
+    // vendors: item name -> [[vendor, cost, currency]]. An offering is { name, type, cost, quantity, Prereq = rank }.
+    const V = parseLuaTable(venSrc, venSrc.indexOf('return')).Vendors || {};
+    const vendors = {}, vendorCur = {};
+    for (const [vk, v] of Object.entries(V)) if (typeof v?.Currency === 'string') vendorCur[v.Name || vk] = v.Currency;
+    for (const [vk, v] of Object.entries(V)) for (const o of v?.Offerings || []) {
+      const at = k => (Array.isArray(o) ? o[k - 1] : o?.[k]);
+      const name = at(1), cost = at(3), cur = (!Array.isArray(o) && typeof o?.Currency === 'string' && o.Currency) || v.Currency;
+      if (typeof name !== 'string' || typeof cur !== 'string') continue;
+      const list = (vendors[name] ||= []);
+      if (!list.some(x => x[0] === (v.Name || vk))) list.push([v.Name || vk, typeof cost === 'number' ? cost : null, cur]);
+    }
+    const enemyOf = e => (typeof e === 'string' ? e : Array.isArray(e) ? e.join(' or ') : '');
+    // node: [name, planet, mission type, enemy, min level, max level, Dark Sector resource bonus or null]
+    const nodes = (M.MissionDetails || []).filter(n => n?.Name && n.Planet && !n.IsHidden)
+      .map(n => [n.Name, n.Planet, n.Type, enemyOf(n.Enemy), n.MinLevel ?? null, n.MaxLevel ?? null, n.IsDarkSector ? n.DSResourceBonus || 0 : null]);
+    // resource: [rarity, [min, max] per pickup, Resource Booster works, Resource Drop Chance Booster works]
+    const resources = {};
+    for (const v of Object.values(R)) if (v?.Name) resources[v.Name] = [v.Rarity || '', v.Amount || null, v.ResourceBoostAble ?? null, v.ResourceDropChanceBoostAble ?? null];
+    const bosses = {};
+    for (const s of avatar.resourceByAvatar || avatar) for (const x of s.items || []) {
+      const list = (bosses[x.item] ||= []);
+      const prev = list.find(b => b[0] === s.source);
+      if (!prev) list.push([s.source, x.chance]); else prev[1] = Math.max(prev[1], x.chance);
+    }
+    if (!nodes.length || !Object.keys(M.RegionResources || {}).length) throw new Error('wiki data came back empty');
+    const data = { regions: M.RegionResources, nodes, resources, bosses, vendors, vendorCur };
+    const prev = existsSync(FARM_SAVED) ? JSON.parse(await readFile(FARM_SAVED, 'utf8')) : null;
+    if (JSON.stringify({ ...prev, at: undefined }) !== JSON.stringify({ ...data, at: undefined })) {
+      await mkdir(dirname(FARM_SAVED), { recursive: true });
+      await writeFile(FARM_SAVED, JSON.stringify({ at: new Date().toISOString(), ...data }));
+    }
+    return data;
+  } catch (err) {
+    if (existsSync(FARM_SAVED)) {
+      const saved = JSON.parse(await readFile(FARM_SAVED, 'utf8'));
+      console.warn(`Farming data unavailable (${err.message}). Using the saved copy from ${saved.at}.`);
+      return saved;
+    }
+    console.warn('Farming data unavailable and no saved copy, building without it:', err.message);
+    return null;
+  }
+}
+const farmSrc = await loadFarmSources();
+const farmPlanetRes = new Set(Object.values(farmSrc?.regions || {}).flat());
+
+// The best nodes to farm a resource, ranked openly so the site can say why: a Dark Sector's resource bonus first,
+// then endless mission types (more enemies, more drops), then lower level. Two nodes per planet at most.
+const FARM_TYPES = { Survival: 4, Disruption: 3, Excavation: 3, Defense: 2, Interception: 1 };
+function farmFor(name) {
+  if (!farmSrc) return;
+  const planets = Object.entries(farmSrc.regions).filter(([, list]) => list.includes(name)).map(([p]) => p);
+  const res = farmSrc.resources[name];
+  const bosses = (farmSrc.bosses[name] || []).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  if (!planets.length && !bosses.length) return;
+  const perPlanet = {};
+  const spots = farmSrc.nodes
+    .filter(n => planets.includes(n[1]) && FARM_TYPES[n[2]])
+    .sort((a, b) => (b[6] || 0) - (a[6] || 0) || FARM_TYPES[b[2]] - FARM_TYPES[a[2]] || (a[4] ?? 99) - (b[4] ?? 99))
+    .filter(n => (perPlanet[n[1]] = (perPlanet[n[1]] || 0) + 1) <= 2)
+    .slice(0, 5)
+    // ds: the Dark Sector resource bonus in % (0 is a Dark Sector without one)
+    .map(([n, planet, type, enemy, lo, hi, ds]) => clean({ n, planet, type, enemy, lo, hi, ds: ds != null ? round(ds * 100, 0) : undefined }));
+  const flag = v => (v == null ? undefined : v ? 1 : 0); // clean() drops false, so 1/0
+  return clean({
+    planets, spots,
+    rarity: res?.[0], amt: res?.[1] && (res[1][0] > 1 || res[1][1] > 1) ? res[1] : undefined,
+    boost: flag(res?.[2]), chance: flag(res?.[3]),
+    // enemies worth naming (5%+, or the best three when none are); the long tail of 2.58% boss drops becomes a count
+    ...(() => {
+      const shown = (bosses.some(b => b[1] >= 5) ? bosses.filter(b => b[1] >= 5) : bosses.slice(0, 3)).slice(0, 6);
+      const rest = bosses.slice(shown.length);
+      return { enemies: shown.map(([n, ch]) => [n, round(ch)]), moreEnemies: rest.length || undefined, moreMax: rest.length ? round(rest[0][1]) : undefined };
+    })(),
+  });
+}
+
+// "Kahl's Garrison (Chipper), Fort" -> ["Kahl's Garrison", "Fort"]: a Syndicate offering and the rank it needs
+const SYNDICATES = ['Steel Meridian', 'Arbiters of Hexis', 'Cephalon Suda', 'The Perrin Sequence', 'Red Veil', 'New Loka', 'Conclave',
+  'Cephalon Simaris', 'Ostron', 'The Quills', 'Solaris United', 'Vox Solaris', 'Ventkids', 'Entrati', 'NecraLoid', 'The Holdfasts',
+  "Kahl's Garrison", 'Operational Supply', 'The Hex', 'Cavia'];
+function syndicateOf(loc = '') {
+  const s = SYNDICATES.find(n => loc === n || loc.startsWith(n + ',') || loc.startsWith(n + ' ('));
+  if (!s) return null;
+  return [s, loc.slice(s.length).replace(/^\s*\([^)]*\)/, '').replace(/^,\s*/, '').trim()];
+}
+
 // drop-location index: location slug -> entries [itemId, label, chance, rarity, rotation]
 const locIndex = new Map();
 function addLoc(location, itemId, label, chance, rarity) {
@@ -168,7 +277,8 @@ const sources = [
   ...sourceOf('archwing', [...raw.Archwing, ...raw['Arch-Gun'], ...raw['Arch-Melee']]),
   ...sourceOf('companion', [...raw.Sentinels, ...raw.SentinelWeapons, ...raw.Pets.filter(p => p.type === 'Pets')]),
   ...sourceOf('arcane', raw.Arcanes, x => !isCodexJunk(x)),
-  ...sourceOf('resource', [...raw.Resources, ...raw.Misc.filter(m => m.type === 'Resource')]),
+  // WFCD files a few planet resources (Ferrite, Neurodes) as "Misc"; the wiki's planet tables say they're resources
+  ...sourceOf('resource', [...raw.Resources, ...raw.Misc.filter(m => m.type === 'Resource' || farmPlanetRes.has(m.name))]),
 ];
 
 // ---------- mods: collapse duplicate names (Flawed / Beginner variants) ----------
@@ -214,10 +324,13 @@ for (const [base, g] of relicGroups) {
     return clean({ n: rw.item?.name, u: rw.item?.uniqueName, m: wfmSlug(rw.item?.uniqueName), r: rw.rarity, ch: round(rw.chance), chR: round(rad?.chance) });
   }).sort((a, b) => (b.ch || 0) - (a.ch || 0));
   for (const l of locs.values()) addLoc(l.location, id, `${base} Relic`, l.chance, l.rarity);
+  // shops that sell the relic (Palladino sells Requiem relics for Riven Sliver): [vendor, cost, currency, 0]
+  const relicSold = (farmSrc?.vendors?.[`${base} Relic`] || []).map(s => [...s, 0]).slice(0, 3);
   const e = clean({
     id, n: `${base} Relic`, cat: 'relic', t: `${g.tier} Relic`, tier: g.tier, img: any.imageName,
     desc: 'Opened in Void Fissure missions. Refining with Void Traces raises the odds of the rarer rewards.',
-    vaulted: any.vaulted, tradable: true,
+    // WFCD marks Requiem relics vaulted, but they aren't part of the Prime Vault: they stay obtainable
+    vaulted: g.tier === 'Requiem' ? undefined : any.vaulted, tradable: true, sold: relicSold.length ? relicSold : undefined,
     m: wfmSlug(...Object.values(g.ref).map(r => r.uniqueName)) || any.marketInfo?.urlName,
     rewards,
     drops: [...locs.values()].sort((a, b) => b.chance - a.chance).slice(0, DROP_CAP)
@@ -250,9 +363,22 @@ function collapseDrops(drops = []) {
     const rel = id && relicById.get(id);
     return clean({ l: r.relic + ' Relic', id, ch: r.ch, chR: r.chR, r: r.r, vaulted: rel?.vaulted });
   }).sort((a, b) => (a.vaulted ? 1 : 0) - (b.vaulted ? 1 : 0) || (b.ch || 0) - (a.ch || 0));
-  const rest = other.sort((a, b) => (b.chance || 0) - (a.chance || 0)).slice(0, DROP_CAP)
+  // mods merged from variants (Flawed, Beginner) repeat sources: keep one row per place, the best chance
+  const seen = new Set();
+  const rest = other.sort((a, b) => (b.chance || 0) - (a.chance || 0)).filter(d => !seen.has(d.location) && seen.add(d.location)).slice(0, DROP_CAP)
     .map(d => clean({ l: d.location, ch: round(d.chance), r: d.rarity }));
   return [...relics, ...rest];
+}
+
+// WFCD names some Requiem relic drops "Requiem undefined Relic" (Kuva, Riven Sliver, Lohk, Xata): our own relic
+// data says which Requiem relics hold the reward, so the drop is listed once for each of them
+function fixRequiem(drops = [], itemName) {
+  return drops.flatMap(d => {
+    if (d.location !== 'Requiem undefined Relic') return [d];
+    const names = new Set([d.type, itemName].filter(Boolean));
+    return [...relicGroups].filter(([, g]) => g.tier === 'Requiem' && (g.ref.Intact?.rewards || []).some(rw => names.has(rw.item?.name)))
+      .map(([base]) => ({ ...d, location: `${base} Relic` }));
+  });
 }
 
 // ---------- build entries ----------
@@ -328,8 +454,31 @@ for (const { cat, x } of sources) {
     });
   }
 
-  if (cat !== 'relic' && !e.parts && x.drops?.length) e.drops = collapseDrops(x.drops);
-  if (x.drops?.length && e.parts) e.bpDrops = collapseDrops(x.drops);
+  if (cat === 'resource') e.farm = farmFor(x.name);
+  // WFCD lists Syndicate offerings as 100% drops ("Red Veil, Exalted"): they become sales, with the rank needed
+  const offers = [], realDrops = [];
+  for (const d of fixRequiem(x.drops, x.name)) {
+    const s = d.chance >= 100 ? syndicateOf(d.location) : null;
+    if (s) { if (!offers.some(o => o[0] === s[0])) offers.push(s); } else realDrops.push(d);
+  }
+  // vendors that sell the item or its blueprint (wiki data), plus those Syndicate offerings:
+  // [vendor, cost, currency, 1 for a blueprint sale or 0, rank], at most three
+  const sold = [
+    ...(farmSrc?.vendors?.[x.name] || []).map(s => [...s, 0]),
+    ...(farmSrc?.vendors?.[`${x.name} Blueprint`] || []).map(s => [...s, 1]),
+  ].filter((s, k, all) => all.findIndex(t => t[0] === s[0]) === k);
+  for (const [syn, rank] of offers) {
+    const v = sold.find(s => s[0].toLowerCase() === syn.toLowerCase());
+    // the Syndicate's own currency when the wiki knows it (Kahl's Garrison pays in Stock), Standing otherwise
+    const cur = Object.entries(farmSrc?.vendorCur || {}).find(([n]) => n.toLowerCase() === syn.toLowerCase())?.[1];
+    if (v) v[4] = rank; else sold.push([syn, null, (cur || 'Standing').replace(/\s*\(.*\)$/, ''), 0, rank]);
+  }
+  if (sold.length) e.sold = sold.slice(0, 3);
+  // WFCD mixes enemy drops into a resource's sources; the farming data lists those, so keep missions and caches here
+  const enemySrc = cat === 'resource' ? new Set((farmSrc?.bosses[x.name] || []).map(b => b[0])) : null;
+  const ownDrops = enemySrc?.size ? realDrops.filter(d => !enemySrc.has(d.location)) : realDrops;
+  if (cat !== 'relic' && !e.parts && ownDrops.length) e.drops = collapseDrops(ownDrops);
+  if (realDrops.length && e.parts) e.bpDrops = collapseDrops(realDrops);
 
   for (const d of x.drops || []) addLoc(d.location, id, d.type && d.type !== x.name ? d.type : x.name, d.chance, d.rarity);
   items.push(clean(e));
