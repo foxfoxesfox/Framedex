@@ -1,7 +1,7 @@
 // /setup: creates the channels and roles named in config.js and posts the bot's standing messages.
 // Safe to run again: it only adds what's missing and updates its own messages and roles. The only thing it deletes
 // is its own older messages in the channels where those stand.
-import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, LFG_COLOR, MEMBER_ROLE, OFFICER_ROLES, PING_COLOR, PING_ROLES, RANKS, RANK_ASK_DAYS, RULES, SITE, START_RANK, TOPICS } from '../config.js';
+import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, LFG_COLOR, MEMBER_ROLE, OFFICER_ROLES, PING_COLOR, PING_ROLES, RANKS, RULES, SITE, START_RANK, TOPICS } from '../config.js';
 import { norm } from './framedex.js';
 import { EPHEMERAL, fit, getApp, getSetup, isAdmin, rest as send } from './discord.js';
 import { PICKS, reactionPath } from './picks.js';
@@ -14,24 +14,28 @@ const button = (custom_id, label, style = 2) => ({ type: 2, custom_id, label, st
 // Discord allows five buttons in a row
 const rows = list => Array.from({ length: Math.ceil(list.length / 5) }, (_, n) => ({ type: 1, components: list.slice(n * 5, n * 5 + 5) }));
 
+const pickList = list => list.map(({ emoji, name, what }) => `${emoji} **${name}** · ${what}`).join('\n');
 const lfgPanel = () => ({
-  embeds: [{ title: 'Find a squad', color: LFG_COLOR, description: `React with what you like to run. You’re pinged in #${CHANNELS.lfg} when someone needs people for it. Click it again to turn it off.\n\n${LFG.map(k => `${k.emoji} **${k.name}** · ${k.what}`).join('\n')}\n\nYour own picks stay highlighted. A change takes a few seconds.\n\n**Need people?** Tag the role in #${CHANNELS.lfg}, like \`LF3 Archon Hunt @LFG Weeklies\`, or use \`/lfg\`.` }],
+  embeds: [{ title: 'Find a squad', color: LFG_COLOR, description: `React to get pinged in #${CHANNELS.lfg}. Click again to stop.\n\n${pickList(LFG)}\n\nNeed people? \`LF3 Archon Hunt @LFG Weeklies\` in #${CHANNELS.lfg}, or \`/lfg\`` }],
   components: [], // older versions had buttons
 });
 const alertsPanel = () => ({
-  embeds: [{ title: 'Alert pings', color: PING_COLOR, description: `Everyone can read the alert channels, and they stay silent. React to an alert to be pinged for it, and click it again to stop. Each one posts in the channel with its name.\n\n${Object.entries(PING_ROLES).map(([name, { emoji, what }]) => `${emoji} **${name}** · ${what}`).join('\n')}\n\nYour own picks stay highlighted. A change takes a few seconds.` }],
+  embeds: [{ title: 'Pings', color: PING_COLOR, description: `React to get pinged. Click again to stop.\n\n${pickList(Object.entries(PING_ROLES).map(([name, p]) => ({ name, ...p })))}` }],
   components: [],
 });
 // lowest rank first, the way people climb them
-const howTo = r => (r.name === GUEST_ROLE ? 'where everyone starts, until their application is approved' : r.name === START_RANK ? 'as soon as you’re approved'
-  : r.months ? `${span(r.months)} in this server, plus contributions` : r === RANKS[0] ? 'the clan’s founder' : `chosen by the ${RANKS[0].name}`);
+const howTo = r => (r.name === GUEST_ROLE ? 'not approved yet' : r.name === START_RANK ? 'approved' : r.months ? span(r.months) : r === RANKS[0] ? 'founder' : `chosen by the ${RANKS[0].name}`);
 export const ranksPanel = () => ({
-  embeds: [{ title: 'How to rank up', color: RANKS[0].color, description: `Ranks come from your time here and what you do for the clan. They’re the same in Discord and in Warframe.\n\n${RANKS.toReversed().map(r => `**${r.name}** · ${howTo(r)}`).join('\n')}\n\n**What counts as contributing**\n${CONTRIBUTIONS.map(c => `- ${c}`).join('\n')}\n\n**How it works**\nYou don’t have to ask. When you’ve been here long enough, the officers get a reminder and look at what you’ve contributed. If it’s not yet, they look again about ${RANK_ASK_DAYS} days later. Leaving the server starts your time over.` }],
+  embeds: [{ title: 'Ranks', color: RANKS[0].color, description: `${RANKS.toReversed().map(r => `**${r.name}** · ${howTo(r)}`).join('\n')}\n\n**Contributions count too**\n${CONTRIBUTIONS.map(c => `- ${c}`).join('\n')}\n\nOfficers review you when your time comes up. Leaving the server resets it.` }],
 });
 export const joinPanel = () => ({
-  embeds: [{ title: 'Welcome to Planarcadia', color: 0xff3d8b, description: `Insert coin, Tenno.\n\n**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\n**Framedex**\nOur fan-made Warframe wiki and helper: ${SITE}\n\n**Joining**\nPress the button and tell us your Warframe name. An officer looks at every application, and I’ll message you when it’s decided. Once you’re approved the clan channels open, and \`/help\` shows you around.` }],
+  embeds: [{ title: 'Planarcadia', color: 0xff3d8b, description: `${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\nApply with your Warframe name. You’ll get a DM once an officer decides.\n\n[Framedex](${SITE}), our Warframe wiki` }],
   components: rows([button('join:apply', 'Apply to join', 3)]),
 });
+
+// topics that earlier versions wrote, which may be replaced. Any other topic was written by a person and stays
+const OLD_TOPICS = new Set(['Choose which alerts ping you', 'Limited-time alerts, and invasions with rare rewards', 'What Baro Ki’Teer sells, and when he’s back', 'Today’s Sortie and what it can give', 'This week’s Archon Hunt and its shard',
+  'What you can do once a week: Teshin, the Circuit, Archimedeas and Nightwave', 'Day and night on the Plains of Eidolon, and the other open worlds', 'Every open Void Fissure, always up to date', 'Choose which squads you’re pinged for', 'Find people to play with', 'How to rank up in the clan']);
 
 export async function buildServer(i, env) {
   if (!isAdmin(i.member)) return say('Only server admins can run this.');
@@ -87,17 +91,19 @@ export async function buildServer(i, env) {
     return c;
   });
 
-  // alerts: the old shared channel becomes #sortie, and the other two join it in the same category, with its permissions
-  const shared = !channel(CHANNELS.sortie) && channel('sortie-archon');
-  if (shared) {
-    await step('#sortie-archon', async () => {
-      Object.assign(shared, await rest(env, 'PATCH', `/channels/${shared.id}`, { name: CHANNELS.sortie }));
-      made.push(`#${CHANNELS.sortie} (renamed from #sortie-archon)`);
+  // channels from older versions get their new name. The others join #sortie in its category, with its permissions
+  // (with its topic in the same edit, because Discord allows only two per channel in 10 minutes)
+  for (const [key, was] of [['sortie', 'sortie-archon'], ['weekly', 'weekly-reset']]) {
+    const name = CHANNELS[key], old = !channel(name) && channel(was);
+    if (old) await step(`#${was}`, async () => {
+      const change = { name, ...((!old.topic || OLD_TOPICS.has(old.topic)) && { topic: TOPICS[key] }) };
+      Object.assign(old, change, await rest(env, 'PATCH', `/channels/${old.id}`, change));
+      made.push(`#${name} (renamed from #${was})`);
     });
   }
   const parent_id = (channel(CHANNELS.sortie) || channel(CHANNELS.baro) || channel(CHANNELS.fissures))?.parent_id;
   if (parent_id) {
-    for (const name of ['alertsSetup', 'sortie', 'archon', 'arbitration', 'weekly', 'missions', 'worlds'].map(k => CHANNELS[k])) {
+    for (const name of ['alertsSetup', 'sortie', 'archon', 'arbitration', 'daily', 'weekly', 'missions', 'worlds'].map(k => CHANNELS[k])) {
       const had = channel(name), c = await create(name, { parent_id, ...(name === CHANNELS.alertsSetup && { position: 0 }) }); // choosing comes first in the list
       if (!had && c && !c.permission_overwrites?.length) problems.push(`#${name} didn’t take over its category’s permissions. Open its settings → Permissions → Sync Now.`);
     }
@@ -169,9 +175,9 @@ export async function buildServer(i, env) {
     if (gone) made.push(`a clean-up of ${gone} old ${gone === 1 ? 'message' : 'messages'}`);
     if (old.length > 10) problems.push('There are more old messages of mine. Run `/setup` again to remove them.');
 
-    // topics, for channels that have none. In a category where the bot may not manage channels it leaves them as they are
+    // topics, for channels without one of their own. In a category where the bot may not manage channels it leaves them as they are
     let topics = 0;
-    const bare = Object.entries(TOPICS).map(([key, topic]) => [channel(CHANNELS[key]), topic]).filter(([c]) => c && !c.topic);
+    const bare = Object.entries(TOPICS).map(([key, topic]) => [channel(CHANNELS[key]), topic]).filter(([c]) => c && (!c.topic || OLD_TOPICS.has(c.topic)));
     for (const [c, topic] of bare) {
       if (used >= MAX - 2) { problems.push('Run `/setup` once more to add the rest of the channel topics.'); break; }
       try { await rest(env, 'PATCH', `/channels/${c.id}`, { topic }); topics++; } catch (err) { if (err.status !== 403) problems.push(`Topic of <#${c.id}>: ${err.message}`); }

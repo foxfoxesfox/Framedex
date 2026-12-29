@@ -9,7 +9,8 @@ export const CHANNELS = {
   sortie: 'sortie',
   archon: 'archon-hunt',
   arbitration: 'arbitration',
-  weekly: 'weekly-reset', // everything that starts over on Monday
+  daily: 'dailies', // everything that starts over at midnight UTC
+  weekly: 'weeklies', // and on Monday
   missions: 'mission-alerts', // limited-time alerts, and invasions with rare rewards
   worlds: 'open-worlds', // day and night on the Plains, and the other worlds
   alertsSetup: 'alerts-setup', // where people choose which alerts ping them
@@ -21,32 +22,33 @@ export const CHANNELS = {
 };
 // what each channel is for: /help lists them, and /setup makes them the channels' topics (it leaves a topic someone wrote alone)
 export const TOPICS = {
-  alertsSetup: 'Choose which alerts ping you',
-  missions: 'Limited-time alerts, and invasions with rare rewards',
-  baro: 'What Baro Ki’Teer sells, and when he’s back',
-  sortie: 'Today’s Sortie and what it can give',
-  archon: 'This week’s Archon Hunt and its shard',
-  weekly: 'What you can do once a week: Teshin, the Circuit, Archimedeas and Nightwave',
+  alertsSetup: 'Choose your pings',
+  missions: 'Alerts and rare invasions',
+  daily: 'Resets every day',
+  weekly: 'Resets every Monday',
+  sortie: 'Today’s Sortie',
+  archon: 'This week’s Archon Hunt',
   arbitration: 'This hour’s Arbitration',
-  worlds: 'Day and night on the Plains of Eidolon, and the other open worlds',
-  fissures: 'Every open Void Fissure, always up to date',
-  lfgRoles: 'Choose which squads you’re pinged for',
-  lfg: 'Find people to play with',
-  ranks: 'How to rank up in the clan',
+  baro: 'Baro’s stock and next visit',
+  fissures: 'Open Void Fissures',
+  worlds: 'Day and night cycles',
+  lfgRoles: 'Choose your squads',
+  lfg: 'Find a squad',
+  ranks: 'How to rank up',
 };
 
 // squad types for /lfg. Each one gets a role ("LFG Relics") that people tag in #lfg to ping whoever picked it.
 // To add one, add a line here, deploy, and run /setup again. People pick them by reacting with the emoji in #lfg-roles
 export const LFG = [
-  { name: 'Relics', emoji: '🔮', what: 'Void Fissures and sharing relics' },
-  { name: 'Bosses', emoji: '👹', what: 'Eidolons, Profit-Taker, the Exploiter Orb and other bosses' },
-  { name: 'Weeklies', emoji: '📅', what: 'Archon Hunt, Netracells and Archimedeas' },
-  { name: 'Steel Path', emoji: '💀', what: 'Steel Path missions and the Circuit' },
-  { name: 'Endless', emoji: '⏳', what: 'Arbitrations, Sanctuary Onslaught and long survivals' },
-  { name: 'Liches', emoji: '👑', what: 'Kuva Liches, Sisters, Codas and Railjack' },
-  { name: 'Farming', emoji: '💎', what: 'bounties, resources, credits and levelling gear' },
-  { name: 'Help', emoji: '❓', what: 'quests, the star chart, or anything you’re stuck on' },
-  { name: 'Sorties', emoji: '🎯', what: 'the daily Sortie' },
+  { name: 'Relics', emoji: '🔮', what: 'Void Fissures' },
+  { name: 'Bosses', emoji: '👹', what: 'Eidolons, Profit-Taker, Exploiter Orb' },
+  { name: 'Weeklies', emoji: '📅', what: 'Archon Hunt, Netracells, Archimedeas' },
+  { name: 'Steel Path', emoji: '💀', what: 'Steel Path, Circuit' },
+  { name: 'Endless', emoji: '⏳', what: 'Arbitrations, Onslaught, long survivals' },
+  { name: 'Liches', emoji: '👑', what: 'Liches, Sisters, Codas, Railjack' },
+  { name: 'Farming', emoji: '💎', what: 'bounties, resources, credits, levelling' },
+  { name: 'Help', emoji: '❓', what: 'quests, star chart, anything you’re stuck on' },
+  { name: 'Sorties', emoji: '🎯', what: 'daily Sortie' },
 ].map(k => ({ ...k, role: `LFG ${k.name}` }));
 export const LFG_COLOR = 0xb78cff; // of these roles and the message in #lfg-roles
 
@@ -65,14 +67,15 @@ export const RULES = [
 // alerts are silent unless someone reacts with their emoji in #alerts-setup, which gives them one of these roles.
 // Only the people with the role are notified. Each role is named after its channel; `was` is an older name that /setup renames
 export const PING_ROLES = {
-  Baro: { emoji: '🛒', what: 'Baro Ki’Teer has arrived' },
-  Sortie: { emoji: '🎯', what: 'the new Sortie, every day' },
-  'Archon Hunt': { emoji: '🏹', what: 'the new Archon Hunt, every week' },
-  Arbitration: { emoji: '🏆', what: 'the new Arbitration, every hour' },
-  Fissures: { emoji: '🌀', what: 'a new Steel Path Omnia fissure', was: 'Steel Path' },
-  'Weekly Reset': { emoji: '📅', what: 'Monday’s list of what you can do again' },
-  'Mission Alerts': { emoji: '🚨', what: 'a limited-time alert, or an invasion with a rare reward' },
-  'Open Worlds': { emoji: '🌙', what: 'night on the Plains of Eidolon, for hunting Eidolons' },
+  Baro: { emoji: '🛒', what: 'when he arrives' },
+  Sortie: { emoji: '🎯', what: 'daily' },
+  'Archon Hunt': { emoji: '🏹', what: 'weekly' },
+  Arbitration: { emoji: '🏆', what: 'hourly' },
+  Fissures: { emoji: '🌀', what: 'Steel Path Omnia', was: 'Steel Path' },
+  Weeklies: { emoji: '📅', what: 'Monday reset', was: 'Weekly Reset' },
+  'Mission Alerts': { emoji: '🚨', what: 'alerts and rare invasions' },
+  'Open Worlds': { emoji: '🌙', what: 'night on the Plains' },
+  Dailies: { emoji: '⏰', what: 'daily reset' },
 };
 export const PING_COLOR = 0xff3d8b; // of these roles and the message in #alerts-setup
 // the clan's ranks, named as in the game, highest first. They're titles: only the ones in OFFICER_ROLES can do more.
@@ -93,10 +96,10 @@ export const START_RANK = 'Trailblazer'; // what someone gets when they're appro
 export const RANK_ASK_DAYS = 30; // after "Not yet", how long until the bot asks again
 // what the officers look at, shown in the guide in #ranks; run /setup after changing it
 export const CONTRIBUTIONS = [
-  'Donating resources, credits or Forma to dojo research and rooms',
-  'Hosting squads, or filling a spot when someone needs people',
-  'Helping newer members with quests, bosses and gear',
-  'Being around: playing with the clan and talking here',
+  'Dojo donations',
+  'Hosting or filling squads',
+  'Helping newer members',
+  'Being active in game and here',
 ];
 // who may decide on applications and promotions (server admins always can)
 export const OFFICER_ROLES = ['Aeon', 'Emanator'];

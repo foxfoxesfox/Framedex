@@ -12,7 +12,7 @@ async function blocked(i, env) {
   const { roles } = await getSetup(env);
   if (i.member.roles.includes(roles[MEMBER_ROLE])) return 'You’re already a member.';
   const note = await env.KV.get(`apply:${i.member.user.id}`);
-  if (note === 'waiting') return 'Your application is in. An officer will look at it soon.';
+  if (note === 'waiting') return 'Your application is in. An officer still has to look at it.';
   if (note === 'rejected') return `Your last application wasn’t approved. You can apply again ${REAPPLY_HOURS} hours after it was turned down.`;
   return null;
 }
@@ -23,7 +23,7 @@ export async function applyClick(i, env) {
   const label = (label, component, description) => ({ type: 18, label, description, component });
   return { type: 9, data: { custom_id: 'join:form', title: 'Join Planarcadia', components: [
     label('Your Warframe name', { type: 4, custom_id: 'name', style: 1, min_length: 2, max_length: 40, placeholder: 'Exactly as it shows in the game' }),
-    label('Anything we should know?', { type: 4, custom_id: 'note', style: 2, max_length: 300, required: false }, 'For example who invited you, or your platform. You can leave this empty.'),
+    label('Anything we should know?', { type: 4, custom_id: 'note', style: 2, max_length: 300, required: false }, 'Who invited you, your platform. Optional.'),
     label('The rules', { type: 22, custom_id: 'rules', options: [{ value: 'yes', label: 'I’ve read the rules and I’ll follow them' }] }),
   ] } };
 }
@@ -47,14 +47,14 @@ export async function formSent(i, env) {
     ] }],
   });
   await env.KV.put(`apply:${user.id}`, 'waiting', { expirationTtl: 7 * DAY });
-  return say('Sent. An officer will look at it, and I’ll message you when it’s decided. The clan channels show up once you’re approved.');
+  return say('Sent. You’ll get a DM once an officer decides.');
 }
 
 // tells the applicant what was decided and what to do next. Not everyone allows messages from server members
 async function tell(env, user, { channels }, yes) {
   const at = key => (channels[key] ? `<#${channels[key]}>` : `#${CHANNELS[key]}`);
-  const content = yes ? `You’re in! Welcome to Planarcadia, Tenno.\n\n1. Pick which game alerts ping you in ${at('alertsSetup')}.\n2. Pick what you like to play in ${at('lfgRoles')}, and find people in ${at('lfg')}.\n3. Type \`/help\` in the server to see what every channel and command is for.`
-    : `Your application to Planarcadia wasn’t approved this time. You can apply again in ${at('welcome')} after ${REAPPLY_HOURS} hours.`;
+  const content = yes ? `You’re in, Tenno.\nPings: ${at('alertsSetup')}\nSquads: ${at('lfgRoles')}\nEverything else: \`/help\` in the server`
+    : `Your Planarcadia application wasn’t approved. You can apply again in ${at('welcome')} after ${REAPPLY_HOURS} hours.`;
   try {
     const dm = await rest(env, 'POST', '/users/@me/channels', { recipient_id: user });
     await rest(env, 'POST', `/channels/${dm.id}/messages`, { content, allowed_mentions: { parse: [] } });
@@ -82,7 +82,7 @@ export async function decide(yes, user, i, env) {
     }
     if (yes || left) await env.KV.delete(`apply:${user}`);
     else await env.KV.put(`apply:${user}`, 'rejected', { expirationTtl: REAPPLY_HOURS * 3600 });
-    if (!left && !(await tell(env, user, setup, yes))) result += '\nThey don’t accept messages from me, so tell them yourself.';
+    if (!left && !(await tell(env, user, setup, yes))) result += '\nTheir DMs are closed, so tell them yourself.';
     const fields = (i.message.embeds[0].fields || []).filter(f => f.name !== 'Decision').map(({ name, value, inline }) => ({ name, value, inline }));
     return {
       content: '', components: yes || left ? [] : buttons(user, true),

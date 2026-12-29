@@ -23,7 +23,7 @@ export class KV {
 
 export const ID = { guild: '900000000000000001', app: '900000000000000002', officer: '900000000000000101', user: '900000000000000201', other: '900000000000000202', third: '900000000000000203' };
 const ids = (start, names) => Object.fromEntries(names.map((n, k) => [n, String(BigInt(start) + BigInt(k + 1))]));
-export const CH = ids('910000000000000000', ['baro', 'fissures', 'sortie', 'archon-hunt', 'arbitration', 'welcome', 'applications', 'ranks', 'alerts-setup', 'lfg-roles', 'lfg', 'weekly-reset', 'mission-alerts', 'open-worlds']);
+export const CH = ids('910000000000000000', ['baro', 'fissures', 'sortie', 'archon-hunt', 'arbitration', 'welcome', 'applications', 'ranks', 'alerts-setup', 'lfg-roles', 'lfg', 'weeklies', 'mission-alerts', 'open-worlds', 'dailies']);
 export const ROLE = { ...ids('920000000000000000', [...Object.keys(PING_ROLES), 'Member', ...RANKS.map(r => r.name), ...LFG.map(k => k.role)]), Emanator: ID.officer };
 
 // what Discord would hold: messages by id, plus a log of every call
@@ -60,7 +60,8 @@ export function world() {
     if (role) return ok(Object.assign(w.roles.find(x => x.id === role[1]), body));
     if (/^\/channels\/\d+\/permissions\/\d+$/.test(path)) return ok(null, 204);
     const renamed = method === 'PATCH' && path.match(/^\/channels\/(\d+)$/);
-    if (renamed && body.topic) { w.topics[renamed[1]] = body.topic; return ok({ id: renamed[1] }); }
+    if (renamed && body.topic) w.topics[renamed[1]] = body.topic;
+    if (renamed && !body.name) return ok({ id: renamed[1] });
     if (renamed) {
       delete w.channels[Object.keys(w.channels).find(n => w.channels[n] === renamed[1])];
       w.channels[body.name] = renamed[1];

@@ -53,9 +53,9 @@ warframe.market refuses requests from Cloudflare (403), both from the Pages buil
 | --- | --- |
 | `/item`, `/relic`, `/price` | Look something up: how to get it, best sources, daily average price |
 | `/farm` | The best relics to open right now, ranked like the site's Farm now page, with the same choices: refinement, solo or squad of 4, platinum or ducats |
-| `/baro` | When Baro is here and what he sells |
+| `/baro` | Baro's stock or next visit |
 | `/now` | Everything that's on: alerts, Sortie, Arbitration, Baro, Archon Hunt, Teshin, the Circuit, open worlds |
-| `/help` | What each channel is for, first steps, and the commands |
+| `/help` | The channels and commands |
 | `/lfg` | Posts a squad in #lfg, with Join, Leave and Close buttons, and pings its role |
 | `/wish add`, `/wish remove`, `/wish list` | A relic list per person, with a ping when a fissure opens for one of them |
 | `/setup` | Admins only: creates the bot's channels and roles and posts its messages. Safe to run again |
@@ -64,9 +64,10 @@ Every 5 minutes it also checks the game and posts what's new, one channel per al
 
 - **#baro**: his arrival with his stock (mentions @Baro), and a reminder 4 hours before he leaves. Between visits it says when and where he lands next
 - **#fissures**: one board of open fissures, edited in place, plus a @Fissures mention for new Steel Path Omnia fissures (at most every 3 hours)
-- **#sortie**: the daily sortie, with its rewards and their odds (mentions @Sortie)
+- **#sortie**: the daily Sortie, with its likeliest rewards (mentions @Sortie)
 - **#archon-hunt**: the weekly Archon Hunt and the shard it gives (mentions @Archon Hunt)
-- **#weekly-reset**: Monday's list: Archon shard, Teshin's offer, the Circuit, Archimedeas, Nightwave's weekly acts and Prime Resurgence (mentions @Weekly Reset)
+- **#dailies**: what starts over at midnight UTC: Nightwave's daily acts, Darvo's deal and the other daily limits (mentions @Dailies)
+- **#weeklies**: Monday's list: Archon shard, Teshin's offer, the Circuit, Archimedeas, Nightwave's weekly acts and Prime Resurgence (mentions @Weeklies)
 - **#mission-alerts**: limited-time alerts, and invasions with rare rewards such as Vandal or Wraith parts; the everyday Fieldron, Detonite and Mutagen ones are left out (mentions @Mission Alerts)
 - **#open-worlds**: one board with the Plains, Orb Vallis, Cambion Drift, Duviri and Zariman, edited in place, plus a @Open Worlds mention 5 minutes before night on the Plains
 - **#arbitration**: the current Arbitration (mentions @Arbitration every hour; the old one is deleted)

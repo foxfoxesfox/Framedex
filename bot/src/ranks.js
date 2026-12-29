@@ -45,7 +45,7 @@ export async function checkRanks(env, state, { guild, roles }, post) {
   state.asked = asked;
   for (const { id, joined_at, from, next } of due.filter(d => !asked[d.id]).slice(0, 5)) {
     await post('applications', {
-      embeds: [{ title: `Ready for ${next.name}?`, color: next.color, description: `<@${id}> (${from}) has been in the server for ${span(next.months)}, since ${ts(joined_at, 'D')}.\nHave they contributed to the clan?` }],
+      embeds: [{ title: `Ready for ${next.name}?`, color: next.color, description: `<@${id}> (${from}) has been here for ${span(next.months)}, since ${ts(joined_at, 'D')}` }],
       components: buttons(id, next.name),
     });
     asked[id] = { rank: next.name, at: Date.now() };
@@ -62,17 +62,17 @@ export async function rankClick(yes, user, name, i, env) {
   const by = `by <@${i.member.user.id}> ${ts(Date.now())}`;
   const answer = (title, color, description, components = []) => ({ content: '', embeds: [{ title, color, description }], components });
   return { update: true, later: async () => {
-    if (!yes) return answer(`Not yet: ${name}`, GREY, `<@${user}> keeps their rank for now. Decided ${by}.\nI’ll ask again about ${RANK_ASK_DAYS} days after I first asked.`, buttons(user, name, true));
+    if (!yes) return answer(`Not yet: ${name}`, GREY, `<@${user}> keeps their rank, decided ${by}\nNext check in about ${RANK_ASK_DAYS} days`, buttons(user, name, true));
     try {
       const { roles: has } = await rest(env, 'GET', `/guilds/${guild}/members/${user}`), now = rankOf(has, roles);
-      if (now !== -1 && now <= RANKS.indexOf(rank)) return answer(`Already ${RANKS[now].name}`, GREY, `<@${user}> has that rank or a higher one, so nothing changed.`);
+      if (now !== -1 && now <= RANKS.indexOf(rank)) return answer(`Already ${RANKS[now].name}`, GREY, `<@${user}> already has that rank or higher`);
       const others = has.filter(id => !RANKS.some(r => roles[r.name] === id));
       await rest(env, 'PATCH', `/guilds/${guild}/members/${user}`, { roles: [...others, roles[name]] });
     } catch (err) {
-      if (err.status === 404) return answer('They left the server', GREY, 'So there’s nothing to decide.');
+      if (err.status === 404) return answer('They left the server', GREY, 'Nothing to decide');
       if (err.status === 403) return { content: `I’m not allowed to give out ${name}. Drag my role above it in Server Settings → Roles, then click again.` };
       throw err;
     }
-    return answer(`Promoted to ${name}`, GREEN, `<@${user}> was promoted ${by}.\nGive them the same rank in Warframe too.`);
+    return answer(`Promoted to ${name}`, GREEN, `<@${user}> promoted ${by}\nChange their rank in Warframe too`);
   } };
 }
