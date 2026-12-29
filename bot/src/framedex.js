@@ -4,7 +4,7 @@ import data from '../generated/data.js';
 import { SITE } from '../config.js';
 import { onRequest as siteLive } from '../../functions/api/live.js';
 
-export const { items, priceDay, arbitrations } = data;
+export const { items, priceDay, arbitrations, sortieRewards } = data;
 export const TIERS = ['Lith', 'Meso', 'Neo', 'Axi', 'Requiem', 'Omnia'];
 const coll = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 export const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();

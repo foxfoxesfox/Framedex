@@ -1,12 +1,13 @@
 // /setup: creates the channels and roles named in config.js and posts the bot's standing messages.
 // Safe to run again: it only adds what's missing and updates its own messages and roles. The only thing it deletes
 // is its own older messages in the channels where those stand.
-import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, LFG_COLOR, MEMBER_ROLE, OFFICER_ROLES, PING_COLOR, PING_ROLES, RANKS, RANK_ASK_DAYS, RULES, SITE, START_RANK } from '../config.js';
+import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, LFG_COLOR, MEMBER_ROLE, OFFICER_ROLES, PING_COLOR, PING_ROLES, RANKS, RANK_ASK_DAYS, RULES, SITE, START_RANK, TOPICS } from '../config.js';
 import { norm } from './framedex.js';
-import { EPHEMERAL, fit, getApp, getSetup, isAdmin, rest } from './discord.js';
+import { EPHEMERAL, fit, getApp, getSetup, isAdmin, rest as send } from './discord.js';
 import { PICKS, reactionPath } from './picks.js';
 import { span } from './ranks.js';
 
+const MAX = 45; // the free plan allows 50 requests per run
 const VIEW = 1 << 10, SEND = 1 << 11, EMBED = 1 << 14, MANAGE_CHANNELS = 1n << 4n;
 const say = content => ({ content, flags: EPHEMERAL });
 const button = (custom_id, label, style = 2) => ({ type: 2, custom_id, label, style });
@@ -28,7 +29,7 @@ export const ranksPanel = () => ({
   embeds: [{ title: 'How to rank up', color: RANKS[0].color, description: `Ranks come from your time here and what you do for the clan. They’re the same in Discord and in Warframe.\n\n${RANKS.toReversed().map(r => `**${r.name}** · ${howTo(r)}`).join('\n')}\n\n**What counts as contributing**\n${CONTRIBUTIONS.map(c => `- ${c}`).join('\n')}\n\n**How it works**\nYou don’t have to ask. When you’ve been here long enough, the officers get a reminder and look at what you’ve contributed. If it’s not yet, they look again about ${RANK_ASK_DAYS} days later. Leaving the server starts your time over.` }],
 });
 export const joinPanel = () => ({
-  embeds: [{ title: 'Welcome to Planarcadia', color: 0xff3d8b, description: `Insert coin, Tenno.\n\n**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\n**Framedex**\nOur fan-made Warframe wiki and helper: ${SITE}\n\n**Joining**\nPress the button and tell us your Warframe name. An officer looks at every application, and the clan channels open once you’re approved.` }],
+  embeds: [{ title: 'Welcome to Planarcadia', color: 0xff3d8b, description: `Insert coin, Tenno.\n\n**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\n**Framedex**\nOur fan-made Warframe wiki and helper: ${SITE}\n\n**Joining**\nPress the button and tell us your Warframe name. An officer looks at every application, and I’ll message you when it’s decided. Once you’re approved the clan channels open, and \`/help\` shows you around.` }],
   components: rows([button('join:apply', 'Apply to join', 3)]),
 });
 
@@ -37,6 +38,9 @@ export async function buildServer(i, env) {
   if (i.app_permissions && !(BigInt(i.app_permissions) & (MANAGE_CHANNELS | 8n))) {
     return say('I need one more permission to create channels. In Server Settings → Roles, open my role, turn on **Manage Channels** and save. Then run `/setup` again. You can turn it off afterwards.');
   }
+  // counts what this run sends. It starts at 15 for the two look-ups of the server and the four standing messages
+  let used = 15;
+  const rest = (...args) => { used++; return send(...args); };
   const { guild } = await getSetup(env, true, true), app = await getApp(env);
   const [channels, roles] = await Promise.all([rest(env, 'GET', `/guilds/${guild}/channels`), rest(env, 'GET', `/guilds/${guild}/roles`)]);
   const made = [], problems = [];
@@ -93,7 +97,7 @@ export async function buildServer(i, env) {
   }
   const parent_id = (channel(CHANNELS.sortie) || channel(CHANNELS.baro) || channel(CHANNELS.fissures))?.parent_id;
   if (parent_id) {
-    for (const name of [CHANNELS.alertsSetup, CHANNELS.sortie, CHANNELS.archon, CHANNELS.arbitration]) {
+    for (const name of ['alertsSetup', 'sortie', 'archon', 'arbitration', 'weekly', 'missions', 'worlds'].map(k => CHANNELS[k])) {
       const had = channel(name), c = await create(name, { parent_id, ...(name === CHANNELS.alertsSetup && { position: 0 }) }); // choosing comes first in the list
       if (!had && c && !c.permission_overwrites?.length) problems.push(`#${name} didn’t take over its category’s permissions. Open its settings → Permissions → Sync Now.`);
     }
@@ -164,6 +168,15 @@ export async function buildServer(i, env) {
     for (const path of old.slice(0, 10)) await step('Old message', async () => { await rest(env, 'DELETE', path); gone++; });
     if (gone) made.push(`a clean-up of ${gone} old ${gone === 1 ? 'message' : 'messages'}`);
     if (old.length > 10) problems.push('There are more old messages of mine. Run `/setup` again to remove them.');
+
+    // topics, for channels that have none. In a category where the bot may not manage channels it leaves them as they are
+    let topics = 0;
+    const bare = Object.entries(TOPICS).map(([key, topic]) => [channel(CHANNELS[key]), topic]).filter(([c]) => c && !c.topic);
+    for (const [c, topic] of bare) {
+      if (used >= MAX - 2) { problems.push('Run `/setup` once more to add the rest of the channel topics.'); break; }
+      try { await rest(env, 'PATCH', `/channels/${c.id}`, { topic }); topics++; } catch (err) { if (err.status !== 403) problems.push(`Topic of <#${c.id}>: ${err.message}`); }
+    }
+    if (topics) made.push(`a topic for ${topics} ${topics === 1 ? 'channel' : 'channels'}`);
   }
 
   // with "All Messages" as the server's default, an alert with sound would notify everyone instead of the people who chose it
@@ -184,7 +197,7 @@ export async function buildServer(i, env) {
 // one standing message per panel: changed in place, or posted again if someone deleted it. Also returns its reactions
 async function post(env, channel, old, message) {
   if (old?.channel === channel) {
-    try { return [old, (await rest(env, 'PATCH', `/channels/${channel}/messages/${old.id}`, message)).reactions || []]; } catch (err) { if (err.status !== 404) throw err; }
+    try { return [old, (await send(env, 'PATCH', `/channels/${channel}/messages/${old.id}`, message)).reactions || []]; } catch (err) { if (err.status !== 404) throw err; }
   }
-  return [{ channel, id: (await rest(env, 'POST', `/channels/${channel}/messages`, { ...message, allowed_mentions: { parse: [] } })).id }, []];
+  return [{ channel, id: (await send(env, 'POST', `/channels/${channel}/messages`, { ...message, allowed_mentions: { parse: [] } })).id }, []];
 }

@@ -76,6 +76,8 @@ export const isOfficer = (member, roles) => isAdmin(member) || OFFICER_ROLES.som
 export const EPHEMERAL = 64; // only the person who asked sees the reply
 export const ts = (at, style = 'R') => `<t:${Math.floor(new Date(at) / 1000)}:${style}>`;
 export const escMd = s => String(s).replace(/([\\*_~`|[\]()<>#@])/g, '\\$1');
+// " · #channel" for a channel's key in config.js, or nothing when the bot doesn't know that channel
+export const channelRef = setup => key => (setup?.channels[key] ? ` · <#${setup.channels[key]}>` : '');
 // joins lines up to a Discord length limit, and says how many didn't fit instead of cutting one in half
 export function fit(lines, max = 1024, sep = '\n') {
   let out = '';

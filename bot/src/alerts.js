@@ -1,17 +1,18 @@
 // The scheduled job: every 5 minutes it compares the game with what was already posted, and posts what's new.
-import { ARBITRATION_MISSIONS, BARO_LEAVING_HOURS, CHANNELS, SITE, STEEL_PATH_HOURS, STEEL_PATH_TIERS, WISH_HOURS } from '../config.js';
-import { TIERS, arbitrations, baroHere, byId, fisMission, fisWhere, isOpen, link, loadWorld, wsStale } from './framedex.js';
-import { COMMANDS, TIER_COLOR, VIOLET, YELLOW, baroEmbed } from './commands.js';
-import { fit, getApp, getSetup, rest, ts } from './discord.js';
+import { ARBITRATION_MISSIONS, BARO_LEAVING_HOURS, CHANNELS, NIGHT_MINUTES, SITE, STEEL_PATH_HOURS, STEEL_PATH_TIERS, WISH_HOURS } from '../config.js';
+import { TIERS, baroHere, byId, fisMission, fisWhere, isOpen, link, loadWorld, wsStale } from './framedex.js';
+import { COMMANDS, TIER_COLOR, baroEmbed } from './commands.js';
+import { channelRef, fit, getApp, getSetup, rest, ts } from './discord.js';
+import { CYAN, PINK, VIOLET, arbitrationEmbed, arbitrationNow, archonEmbed, baroNextEmbed, missions, nextNight, running, sortieEmbed, weeklyEmbed, worldsMessage } from './game.js';
 import { checkRanks } from './ranks.js';
 
-const HOUR = 3600_000;
+const MIN = 60_000, HOUR = 60 * MIN;
 const SILENT = 1 << 12; // Discord's flag for a badge without a push notification
-const running = x => !!x && new Date(x.activation) <= Date.now() && new Date(x.expiry) > Date.now();
+const hashOf = x => JSON.stringify(x).split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
 
 export async function runAlerts(env) {
   const saved = await env.KV.get('state');
-  const state = { board: null, baro: null, leaving: null, sortie: null, archon: null, arbitration: null, commands: null, fissures: null, asked: {}, steelAt: 0, wishAt: {}, temp: [], problems: [], ...JSON.parse(saved || '{}') };
+  const state = { board: null, worlds: null, night: 0, baro: null, baroNext: null, leaving: null, sortie: null, archon: null, weekly: null, missions: {}, arbitration: null, commands: null, fissures: null, asked: {}, steelAt: 0, wishAt: {}, temp: [], problems: [], ...JSON.parse(saved || '{}') };
   const problems = [];
   // each job on its own, so one missing channel or a failed post doesn't hold up the others; it's tried again next time
   const job = async (name, fn) => { try { await fn(); } catch (err) { console.error(name, err); problems.push(`${name}: ${err.message}`); } };
@@ -33,10 +34,16 @@ export async function runAlerts(env) {
       return msg;
     };
     if (ws) {
-      await job('Baro', () => baro(ws, state, post));
-      await job('Sortie', () => sortie(ws, state, post));
-      await job('Archon Hunt', () => archon(ws, state, setup, post));
-      await job('Fissure board', () => board(env, ws, state, setup, post));
+      const show = (name, more) => showCurrent(env, state, setup, post, name, more), s = ws.sortie, a = ws.archonHunt;
+      await job('Mission alerts', () => missionPosts(env, ws, state, setup, post));
+      await job('Baro', () => baro(ws, state, setup, post));
+      await job('Sortie', () => running(s) && s.variants?.length && show('sortie', { ping: 'Sortie', of: s, embed: sortieEmbed(s) }));
+      await job('Archon Hunt', () => running(a) && a.missions?.length && show('archon', { ping: 'Archon Hunt', of: a, embed: archonEmbed(a) }));
+      // the Archon Hunt starts over with everything else on Monday, so its times are the week's
+      await job('Weekly reset', () => running(a) && show('weekly', { ping: 'Weekly Reset', of: a, embed: weeklyEmbed(ws, channelRef(setup)) }));
+      await job('Fissure board', () => board(env, state, setup, post, 'board', 'fissures', boardMessage(ws)));
+      await job('Open worlds', () => board(env, state, setup, post, 'worlds', 'worlds', worldsMessage(ws)));
+      await job('Eidolon night', () => night(ws, state, setup, post));
       await job('Fissure pings', () => fissurePings(env, ws, state, post));
     }
     await job('Arbitration', () => arbitration(state, setup, post));
@@ -59,12 +66,40 @@ async function registerCommands(env, setup, state) {
   state.commands = digest;
 }
 
-async function baro(ws, state, post) {
-  const b = ws.voidTrader;
+// one message for as long as something lasts (a Sortie, a week): posted once, in a new channel too, and changed in place
+// when the game data does. Right after a reset some of that data can still be last week's
+async function showCurrent(env, state, setup, post, name, { ping, of, embed }) {
+  const at = of.activation, channel = setup.channels[name], hash = hashOf(embed);
+  // the first versions remembered only the time, not the message: find it, so nobody is pinged twice for the same thing
+  const legacy = typeof state[name] === 'string' && state[name].startsWith(at) && channel;
+  if (legacy) {
+    const list = await rest(env, 'GET', `/channels/${channel}/messages?limit=50`).catch(() => []), { id: me } = await getApp(env);
+    const mine = list.find(m => m.author.id === me && m.embeds?.[0]?.title === embed.title);
+    state[name] = mine ? { at, channel, id: mine.id } : null;
+    if (mine) state.temp.push({ channel, id: mine.id, until: +new Date(of.expiry) });
+  }
+  const had = state[name];
+  if (had?.at === at && had.channel === channel) {
+    if (had.hash === hash) return;
+    try { await rest(env, 'PATCH', `/channels/${channel}/messages/${had.id}`, { embeds: [embed] }); } catch (err) { if (err.status !== 404) throw err; } // 404: someone deleted it, so leave it
+    had.hash = hash;
+    return;
+  }
+  const { id } = await post(name, { ping: legacy ? undefined : ping, embeds: [embed], until: of.expiry });
+  state[name] = { at, channel, id, hash };
+}
+
+async function baro(ws, state, setup, post) {
+  const b = ws.voidTrader, visit = `${b?.activation}|${setup.channels.baro}`;
+  // between visits the channel says when he's back
+  if (b && new Date(b.activation) > Date.now() && state.baroNext !== visit) {
+    await post('baro', { embeds: [baroNextEmbed(b)], until: b.activation });
+    state.baroNext = visit;
+  }
   // he has arrived once the game data also lists his stock
   if (!baroHere(b) || !b.inventory?.length) return;
   if (state.baro !== b.activation) {
-    await post('baro', { ping: 'Baro', content: 'Baro Ki’Teer is here.', embeds: [baroEmbed(b)] });
+    await post('baro', { ping: 'Baro', content: 'Baro Ki’Teer is here.', embeds: [baroEmbed(b)], until: b.expiry });
     state.baro = b.activation;
   }
   if (state.leaving !== b.activation && new Date(b.expiry) - Date.now() < BARO_LEAVING_HOURS * HOUR) {
@@ -73,34 +108,37 @@ async function baro(ws, state, post) {
   }
 }
 
-async function sortie(ws, state, post) {
-  const s = ws.sortie;
-  if (!running(s) || !s.variants?.length || state.sortie === s.activation) return;
-  await post('sortie', { ping: 'Sortie', embeds: [{
-    title: `Sortie: ${s.boss}`, url: `${SITE}/#/live`, color: YELLOW,
-    description: [...s.variants.map((v, i) => `${i + 1}. **${v.missionType}** · ${v.node}\n${v.modifier}`), `Ends ${ts(s.expiry)}`].join('\n'),
-  }] });
-  state.sortie = s.activation;
+// alerts and rare invasions: one post each, gone when it's over
+async function missionPosts(env, ws, state, setup, post) {
+  const list = missions(ws), open = new Set(list.map(m => m.key));
+  // an invasion has no end time: it's over once it's off the list, unless the whole list is missing
+  const over = Object.entries(state.missions).filter(([key, m]) => (m.end ? m.end <= Date.now() : ws.invasions?.length && !open.has(key)));
+  for (const [key, m] of over.slice(0, 5)) {
+    await remove(env, m);
+    delete state.missions[key];
+  }
+  // several at once make one sound
+  for (const [n, m] of list.filter(m => !state.missions[m.key]).slice(0, 4).entries()) {
+    const { id } = await post('missions', { ping: n ? undefined : 'Mission Alerts', embeds: [m.embed] });
+    state.missions[m.key] = { channel: setup.channels.missions, id, end: m.end };
+  }
 }
 
-// this one and the Arbitration remember their channel too, so after moving to a new channel they post there straight away
-async function archon(ws, state, setup, post) {
-  const a = ws.archonHunt, key = `${a?.activation}|${setup.channels.archon}`;
-  if (!running(a) || !a.missions?.length || state.archon === key) return;
-  await post('archon', { ping: 'Archon Hunt', embeds: [{
-    title: `Archon Hunt${a.boss ? `: ${a.boss}` : ''}`, url: `${SITE}/#/live`, color: 0xff3d8b,
-    description: [...a.missions.map((m, i) => `${i + 1}. **${m.type}** · ${m.node}`), `Ends ${ts(a.expiry)}`].join('\n'),
-  }] });
-  state.archon = key;
+// nights are 150 minutes apart, so a start within the hour is the same one with its seconds rounded differently
+async function night(ws, state, setup, post) {
+  const n = nextNight(ws);
+  if (!n || n.start - Date.now() > NIGHT_MINUTES * MIN || Math.abs(n.start - state.night) < HOUR) return;
+  state.night = n.start;
+  await post('worlds', { ping: 'Open Worlds', content: `Night on the Plains of Eidolon, from ${ts(n.start, 't')} until ${ts(n.end, 't')} (${ts(n.end)}). Hunting? Find people${setup.channels.lfg ? ` in <#${setup.channels.lfg}>` : ''} by tagging **LFG Bosses**.`, until: n.end });
 }
 
 // the Arbitration comes from the schedule packed in at build time (see build.mjs)
 async function arbitration(state, setup, post) {
-  const at = Math.floor(Date.now() / HOUR) * 3600, now = arbitrations[at], key = `${at}|${setup.channels.arbitration}`;
+  const now = arbitrationNow(), key = `${now?.at}|${setup.channels.arbitration}`; // with its channel, so after a move it posts in the new one straight away
   if (!now || state.arbitration === key) return;
-  const [node, type, enemy] = now, ends = (at + 3600) * 1000;
+  const { node, type, enemy, ends } = now;
   if (!ARBITRATION_MISSIONS || ARBITRATION_MISSIONS.includes(type)) {
-    await post('arbitration', { ping: 'Arbitration', content: `**${type}** · ${node} · ${enemy}, ends ${ts(ends)}`, until: ends });
+    await post('arbitration', { ping: 'Arbitration', content: `**${type}** · ${node} · ${enemy}, ends ${ts(ends)}`, embeds: [arbitrationEmbed()], until: ends });
   }
   state.arbitration = key;
 }
@@ -112,29 +150,29 @@ export function boardMessage(ws) {
   const group = (title, list, color) => ({ title: `${title} (${list.length})`, color, description: fit(list.map(line), 1900) || 'None open right now.' });
   const embeds = [
     { ...group('Void Fissures', open.filter(f => !f.isHard && !f.isStorm), VIOLET), url: `${SITE}/#/farm` },
-    group('Steel Path', open.filter(f => f.isHard && !f.isStorm), 0xff3d8b),
-    group('Void Storms', open.filter(f => f.isStorm), 0x2de2e6),
+    group('Steel Path', open.filter(f => f.isHard && !f.isStorm), PINK),
+    group('Void Storms', open.filter(f => f.isStorm), CYAN),
   ];
   // the game data can lag; say how old it is instead of showing it as current
   const old = wsStale(ws) ? `Game data is from ${ts(ws.timestamp)}, so newer fissures may be missing. ` : '';
   return { content: `${old}Times show when each fissure closes. [Best relics to open](<${SITE}/#/farm>)`, embeds };
 }
 
-async function board(env, ws, state, setup, post) {
-  const message = boardMessage(ws), hash = JSON.stringify(message).split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
-  const channel = setup.channels.fissures;
-  if (state.board && state.board.channel === channel && state.board.hash === hash) return;
-  if (state.board && state.board.channel === channel) {
+// a message that's always there and always current: edited in place
+async function board(env, state, setup, post, key, name, message) {
+  const hash = hashOf(message), channel = setup.channels[name], had = state[key];
+  if (had && had.channel === channel) {
+    if (had.hash === hash) return;
     try {
-      await rest(env, 'PATCH', `/channels/${channel}/messages/${state.board.id}`, message);
-      state.board.hash = hash;
+      await rest(env, 'PATCH', `/channels/${channel}/messages/${had.id}`, message);
+      had.hash = hash;
       return;
     } catch (err) {
       if (err.status !== 404) throw err; // 404: someone deleted the board, so post a new one
     }
   }
-  const { id } = await post('fissures', message);
-  state.board = { channel, id, hash };
+  const { id } = await post(name, message);
+  state[key] = { channel, id, hash };
 }
 
 async function fissurePings(env, ws, state, post) {
@@ -176,11 +214,14 @@ async function fissurePings(env, ws, state, post) {
   });
 }
 
+async function remove(env, { channel, id }) {
+  try { await rest(env, 'DELETE', `/channels/${channel}/messages/${id}`); } catch (err) { if (err.status !== 404 && err.status !== 403) throw err; }
+}
 async function cleanup(env, state) {
   // a few at a time: the free plan allows 50 outgoing requests per run
   const over = state.temp.filter(t => t.until <= Date.now()).slice(0, 10);
   for (const t of over) {
-    try { await rest(env, 'DELETE', `/channels/${t.channel}/messages/${t.id}`); } catch (err) { if (err.status !== 404 && err.status !== 403) throw err; }
+    await remove(env, t);
     state.temp = state.temp.filter(x => x !== t);
   }
 }

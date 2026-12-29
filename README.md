@@ -54,29 +54,36 @@ warframe.market refuses requests from Cloudflare (403), both from the Pages buil
 | `/item`, `/relic`, `/price` | Look something up: how to get it, best sources, daily average price |
 | `/farm` | The best relics to open right now, ranked like the site's Farm now page, with the same choices: refinement, solo or squad of 4, platinum or ducats |
 | `/baro` | When Baro is here and what he sells |
+| `/now` | Everything that's on: alerts, Sortie, Arbitration, Baro, Archon Hunt, Teshin, the Circuit, open worlds |
+| `/help` | What each channel is for, first steps, and the commands |
 | `/lfg` | Posts a squad in #lfg, with Join, Leave and Close buttons, and pings its role |
 | `/wish add`, `/wish remove`, `/wish list` | A relic list per person, with a ping when a fissure opens for one of them |
 | `/setup` | Admins only: creates the bot's channels and roles and posts its messages. Safe to run again |
 
 Every 5 minutes it also checks the game and posts what's new, one channel per alert:
 
-- **#baro**: his arrival with his stock (mentions @Baro), and a reminder 4 hours before he leaves
+- **#baro**: his arrival with his stock (mentions @Baro), and a reminder 4 hours before he leaves. Between visits it says when and where he lands next
 - **#fissures**: one board of open fissures, edited in place, plus a @Fissures mention for new Steel Path Omnia fissures (at most every 3 hours)
-- **#sortie**: the daily sortie (mentions @Sortie)
-- **#archon-hunt**: the weekly Archon Hunt (mentions @Archon Hunt)
+- **#sortie**: the daily sortie, with its rewards and their odds (mentions @Sortie)
+- **#archon-hunt**: the weekly Archon Hunt and the shard it gives (mentions @Archon Hunt)
+- **#weekly-reset**: Monday's list: Archon shard, Teshin's offer, the Circuit, Archimedeas, Nightwave's weekly acts and Prime Resurgence (mentions @Weekly Reset)
+- **#mission-alerts**: limited-time alerts, and invasions with rare rewards such as Vandal or Wraith parts; the everyday Fieldron, Detonite and Mutagen ones are left out (mentions @Mission Alerts)
+- **#open-worlds**: one board with the Plains, Orb Vallis, Cambion Drift, Duviri and Zariman, edited in place, plus a @Open Worlds mention 5 minutes before night on the Plains
 - **#arbitration**: the current Arbitration (mentions @Arbitration every hour; the old one is deleted)
+
+Each post is deleted when what it's about is over, so a channel shows only what's current.
 
 Alerts are silent by default. People who want a ping react with that alert's emoji in #alerts-setup, which gives them its role; only they are mentioned and notified. For this, **Server Settings** → **Engagement** → **Default Notification Settings** has to be **Only @mentions**; `/setup` checks it. Wishlist pings always make a sound.
 
 **Squads.** People react with emoji in #lfg-roles to pick what they like to run. Each one gives them a role; taking the reaction back removes it. Everyone looks for squads in #lfg, where a role ping reaches only the people who picked it. Discord highlights everyone's own reactions for them. The bot looks every few seconds and makes the roles match the reactions, so giving someone one of these roles by hand doesn't last. Only people with Member, Aeon or Emanator get them. Anyone can tag these roles in a message, like `LF3 Archon Hunt @LFG Weeklies`, or use `/lfg`.
 
-**Joining.** Newcomers see only #welcome and #announcements. They read the rules, press **Apply to join** and give their Warframe name. The application lands in #applications, where an Aeon or Emanator clicks **Approve** (gives Member and Trailblazer) or **Reject** (gives Guest).
+**Joining.** Newcomers see only #welcome and #announcements. They read the rules, press **Apply to join** and give their Warframe name. The application lands in #applications, where an Aeon or Emanator clicks **Approve** (gives Member and Trailblazer) or **Reject** (gives Guest). The bot then sends the applicant a private message with the decision and what to do next, or tells the officers when that person doesn't accept messages.
 
 **Ranks.** The roles match the clan's ranks in the game: Aeon, Emanator, Arbiter, Pathstrider, Navigator, Memokeeper, Ranger, Trailblazer and Guest. Only Aeon and Emanator can do more; the rest are coloured titles. Member is what opens the clan channels, so it stays on whatever someone's rank is.
 
 Newcomers get Guest within 5 minutes of joining, and Trailblazer when they're approved. After 6 months in the server the bot asks in #applications whether to make someone Ranger, after 1 year Memokeeper, 2 years Navigator and 3 years Pathstrider. An Aeon or Emanator looks at their contributions and clicks **Promote** or **Not yet** (it asks again after 30 days). The rank in Warframe has to be changed by hand. The bot never moves anyone down. To put someone on hold, give them Guest. #ranks explains all this to members; `/setup` posts it. The names, colours, times and the list of contributions are in `bot/config.js`.
 
-Channel names, role names, squad types, the rules and how often it pings are in `bot/config.js`.
+Channel names and topics, role names, squad types, the rules and how often it pings are in `bot/config.js`.
 
 ### Set it up
 
@@ -138,8 +145,9 @@ It's built for Cloudflare's free plan, which stops at its limits instead of char
 ### Good to know
 
 - Every push redeploys the bot, and the daily price update is a push, so its prices and items stay as fresh as the site's.
-- warframestat.us doesn't report the current Arbitration any more. The bot uses the fixed schedule from [browse.wf](https://browse.wf), packed in on each deploy for 60 days ahead.
+- warframestat.us doesn't report the current Arbitration any more. The bot uses the fixed schedule from [browse.wf](https://browse.wf), packed in on each deploy for 60 days ahead. The Sortie's reward odds come from Digital Extremes' published drop tables the same way.
 - It can't log deleted messages or react when someone joins; newcomers start by pressing the button in #welcome. That needs a program connected to Discord around the clock, which a Worker isn't.
+- Forma, Orokin Reactors and Catalysts, Rivens, Archon Shards and a few other things aren't in the site's item list. `/item` answers those from a short list in `bot/src/game.js`.
 - To test changes: `cd bot`, `npm install`, `npm test`. The tests also check that the bot still says the same as the site, so they fail if the two drift apart.
 ## Files
 

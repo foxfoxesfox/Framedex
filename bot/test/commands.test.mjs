@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CH, ID, KV, NOW, ROLE, checkMessage, click, command, env, form, member, otherKey, request, sample, send, setTime, typing, world } from './helpers.mjs';
 import worker from '../src/index.js';
-import { baroEmbed, item, relic, price } from '../src/commands.js';
+import { COMMANDS, baroEmbed, item, relic, price } from '../src/commands.js';
 import { items, priced } from '../src/framedex.js';
-import { LFG, LFG_COLOR, PING_COLOR, PING_ROLES, RANKS } from '../config.js';
+import { CHANNELS, LFG, LFG_COLOR, PING_COLOR, PING_ROLES, RANKS, TOPICS } from '../config.js';
 
 const w = world(), kv = new KV(), e = env(kv), ctx = { waitUntil() {} };
 const ask = payload => send(worker, w, e, payload);
@@ -51,6 +51,34 @@ test('/relic, /farm, /price and /baro answer', async () => {
   assert.match(all(await ask(command('price', opt('name', 'rhino prime chassis')))), /ducats/);
   assert.match((await ask(command('price', opt('name', 'primed flow')))).content, /no daily average/);
   assert.match(all(await ask(command('baro'))), /Arrives <t:\d+:R>/);
+});
+
+test('things that aren’t in the item list still get a right answer', async () => {
+  const forma = await ask(command('item', opt('name', 'forma')));
+  assert.equal(forma.embeds[0].title, 'Forma');
+  assert.match(all(forma), /Open Void Relics: \d+ of the ones you can farm now/);
+  assert.equal((await ask(command('item', opt('name', 'amber archon shard')))).embeds[0].title, 'Archon Shard');
+  assert.equal((await ask(command('item', opt('name', 'valence formation')))).embeds[0].title, 'Valence Formation');
+  assert.equal((await ask(command('item', opt('name', 'rhino')))).embeds[0].title, 'Rhino', 'real items come first');
+  assert.match((await ask(command('price', opt('name', 'forma')))).content, /^Forma has no daily average/);
+  const names = (await ask(typing('item', typed('name', 'form')))).choices.map(c => c.name);
+  assert.equal(names[0], 'Forma');
+  assert.ok(names.length <= 25);
+});
+
+test('/help and /now, only for the person who asked', async () => {
+  const help = await ask(command('help'));
+  assert.ok(help.private);
+  for (const key of Object.keys(TOPICS)) assert.ok(all(help).includes(`<#${CH[CHANNELS[key]]}>`), key);
+  for (const c of COMMANDS) assert.equal(all(help).includes(`\`/${c.name}\` · `), !['help', 'setup'].includes(c.name), c.name);
+  const now = await ask(command('now'));
+  assert.ok(now.private);
+  assert.match(all(now), /Sortie\*\* · General Sargas Ruk[\s\S]*Baro Ki’Teer\*\* · lands[\s\S]*Amber shard from Archon Nira[\s\S]*Plains of Eidolon\*\* · Day/);
+  setTime(NOW + 180_000);
+  w.wsDown = true;
+  assert.match(all(await ask(command('now'))), /didn’t load/);
+  w.wsDown = false;
+  setTime(NOW);
 });
 
 test('every item, relic and price fits Discord’s limits', async () => {
@@ -127,7 +155,9 @@ test('joining: a form, then Approve or Reject by an officer', async () => {
   assert.ok(denied.private && /Only Aeon or Emanator/.test(denied.content));
   assert.equal(roleCalls().length, before, 'nobody else can let people in');
 
+  const told = () => w.calls.filter(c => c.path === `/channels/99${ID.third}/messages`).map(c => c.body.content);
   const rejected = await press(post, 'Reject', officer);
+  assert.match(told()[0], /wasn’t approved this time/);
   assert.equal(rejected.type, 6);
   assert.deepEqual(roleCalls().slice(-2), [`PUT ${ROLE.Guest}`, `DELETE ${ROLE.Member}`]);
   assert.match(all(rejected), /Rejected by/);
@@ -136,6 +166,12 @@ test('joining: a form, then Approve or Reject by an officer', async () => {
   const approved = await press({ ...post, ...rejected }, 'Approve after all', officer);
   assert.deepEqual(roleCalls().slice(-3), [`PUT ${ROLE.Member}`, `PUT ${ROLE.Trailblazer}`, `DELETE ${ROLE.Guest}`]);
   assert.deepEqual(approved.components, []);
+  assert.match(told()[1], /You’re in![\s\S]*\/help/);
+  assert.ok(told()[1].includes(`<#${CH['alerts-setup']}>`));
+  assert.doesNotMatch(all(approved), /tell them yourself/);
+  w.fail = (method, path) => (path.startsWith('/channels/99') ? 403 : 0);
+  assert.match(all(await press(post, 'Approve', officer)), /Approved by[\s\S]*tell them yourself/, 'private messages turned off');
+  w.fail = null;
   assert.equal(approved.embeds[0].fields.filter(f => f.name === 'Decision').length, 1);
   assert.match((await ask(click('join:apply', member(ID.third, [ROLE.Member])))).content, /already a member/);
 
@@ -175,11 +211,11 @@ test('/setup builds what’s missing from the server as it is today, and running
   assert.equal(w.channels.sortie, old);
   const get = name => w.extra.find(c => c.name === name);
   const can = (c, id) => { const o = c.permission_overwrites.find(x => x.id === id); return { view: !!(o?.allow & 1024), hidden: !!(o?.deny & 1024), send: !!(o?.allow & 2048) }; };
-  for (const name of ['alerts-setup', 'archon-hunt', 'arbitration']) assert.deepEqual(get(name).permission_overwrites, alerts, 'same access as the other alerts');
+  for (const name of ['alerts-setup', 'archon-hunt', 'arbitration', 'weekly-reset', 'mission-alerts', 'open-worlds']) assert.deepEqual(get(name).permission_overwrites, alerts, 'same access as the other alerts');
   for (const k of LFG) { const r = w.roles.find(x => x.name === k.role); assert.deepEqual([r.permissions, r.mentionable], ['0', true]); }
   const pings = Object.keys(PING_ROLES).map(name => w.roles.find(x => x.name === name));
-  assert.deepEqual(pings.map(x => x.color), [0x123456, ...Array(4).fill(PING_COLOR)], 'a colour chosen by hand stays');
-  assert.equal(pings.at(-1).id, '980000000000000001', 'the old Steel Path role under its new name');
+  assert.deepEqual(pings.map(x => x.color), [0x123456, ...Array(7).fill(PING_COLOR)], 'a colour chosen by hand stays');
+  assert.equal(pings.find(x => x.name === 'Fissures').id, '980000000000000001', 'the old Steel Path role under its new name');
   assert.ok(!w.roles.some(x => x.name === 'Steel Path') && LFG.every(k => w.roles.find(x => x.name === k.role).color === LFG_COLOR));
   assert.match(r.content, /@Fissures \(renamed from @Steel Path\), a colour for 2 roles/);
   assert.match(r.content, /can’t see #lfg\. .*create it first/);
@@ -200,7 +236,7 @@ test('/setup builds what’s missing from the server as it is today, and running
   assert.match((await run()).content, /@Arbiter.*@Guest[\s\S]*above Member, in this order: Arbiter, Pathstrider, .*Trailblazer, Guest\./);
   const emoji = name => Object.keys(w.reacted[w.posts(name)[0].id] || {});
   assert.deepEqual(emoji('lfg-roles'), LFG.map(k => k.emoji), 'the emoji to click, in order');
-  assert.equal(emoji('alerts-setup').length, 5);
+  assert.equal(emoji('alerts-setup').length, 8);
   for (const k of LFG) assert.ok(w.posts('lfg-roles')[0].embeds[0].description.includes(`${k.emoji} **${k.name}**`));
   const by = name => w.roles.find(x => x.name === name), titles = RANKS.slice(2);
   for (const { name, color } of titles) assert.deepEqual([by(name).permissions, by(name).color, by(name).hoist, by(name).mentionable], ['0', color, true, false]);
@@ -233,7 +269,12 @@ test('/setup builds what’s missing from the server as it is today, and running
   const counts = () => [w.extra.length, w.roles.length, w.posts('welcome').length, w.posts('lfg-roles').length, w.posts('alerts-setup').length], was = counts(), again = await run();
   assert.match(again.content, /already there[\s\S]*Nothing left to do/);
   assert.deepEqual(counts(), was);
-  assert.equal(w.calls.filter(c => c.path.endsWith('/@me') && c.method === 'PUT').length, 13 * 2 + 2, 'emoji are only added when missing');
+  const id = name => w.channels[name] || w.extra.find(c => c.name === name).id;
+  for (const [key, topic] of Object.entries(TOPICS)) assert.equal(w.topics[id(CHANNELS[key])], topic, 'every channel says what it’s for');
+  w.topics[id('baro')] = 'Written by hand';
+  assert.match((await run()).content, /already there/);
+  assert.equal(w.topics[id('baro')], 'Written by hand');
+  assert.equal(w.calls.filter(c => c.path.endsWith('/@me') && c.method === 'PUT').length, 17 * 2 + 2, 'emoji are only added when missing');
 
   // its own older messages go; other people's, and its messages in other channels, stay
   const add = (id, channel, author) => w.messages.set(id, { id, channel, content: 'old', author: { id: author } }), room = get('lfg-roles').id;

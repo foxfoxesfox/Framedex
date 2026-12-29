@@ -23,12 +23,12 @@ export class KV {
 
 export const ID = { guild: '900000000000000001', app: '900000000000000002', officer: '900000000000000101', user: '900000000000000201', other: '900000000000000202', third: '900000000000000203' };
 const ids = (start, names) => Object.fromEntries(names.map((n, k) => [n, String(BigInt(start) + BigInt(k + 1))]));
-export const CH = ids('910000000000000000', ['baro', 'fissures', 'sortie', 'archon-hunt', 'arbitration', 'welcome', 'applications', 'ranks', 'alerts-setup', 'lfg-roles', 'lfg']);
+export const CH = ids('910000000000000000', ['baro', 'fissures', 'sortie', 'archon-hunt', 'arbitration', 'welcome', 'applications', 'ranks', 'alerts-setup', 'lfg-roles', 'lfg', 'weekly-reset', 'mission-alerts', 'open-worlds']);
 export const ROLE = { ...ids('920000000000000000', [...Object.keys(PING_ROLES), 'Member', ...RANKS.map(r => r.name), ...LFG.map(k => k.role)]), Emanator: ID.officer };
 
 // what Discord would hold: messages by id, plus a log of every call
 export function world() {
-  const w = { ws: sample(), wsDown: false, invited: true, channels: { ...CH }, parent: null, extra: [], roles: Object.entries(ROLE).map(([name, id]) => ({ id, name, position: 1 })), messages: new Map(), members: [], calls: [], replies: [], reacted: {}, fail: null, next: 1 };
+  const w = { ws: sample(), wsDown: false, invited: true, channels: { ...CH }, parent: null, extra: [], roles: Object.entries(ROLE).map(([name, id]) => ({ id, name, position: 1 })), messages: new Map(), members: [], calls: [], replies: [], reacted: {}, topics: {}, fail: null, next: 1 };
   globalThis.fetch = async (url, init = {}) => {
     const method = init.method || 'GET', body = init.body ? JSON.parse(init.body) : undefined;
     const ok = (data, status = 200) => new Response(status === 204 ? null : JSON.stringify(data), { status });
@@ -43,7 +43,7 @@ export function world() {
     if (path === '/users/@me/guilds') return ok(w.invited ? [{ id: ID.guild, name: 'Planarcadia' }] : []);
     if (path === `/guilds/${ID.guild}`) return ok({ id: ID.guild, default_message_notifications: w.notify ?? 1 });
     if (path === `/guilds/${ID.guild}/channels`) {
-      if (method === 'GET') return ok([...Object.entries(w.channels).map(([name, id]) => ({ id, name, type: 0, parent_id: w.parent })), ...w.extra]);
+      if (method === 'GET') return ok([...Object.entries(w.channels).map(([name, id]) => ({ id, name, type: 0, parent_id: w.parent, topic: w.topics[id] })), ...w.extra.map(c => ({ ...c, topic: w.topics[c.id] }))]);
       // without permissions of its own, a new channel copies its category's
       const c = { id: String(940000000000000000n + BigInt(w.next++)), ...body, permission_overwrites: body.permission_overwrites ?? w.extra.find(x => x.id === body.parent_id)?.permission_overwrites ?? [] };
       w.extra.push(c);
@@ -55,10 +55,12 @@ export function world() {
       w.roles.push(r);
       return ok(r);
     }
+    if (path === '/users/@me/channels') return ok({ id: `99${body.recipient_id}` }); // a private chat
     const role = method === 'PATCH' && path.match(/^\/guilds\/\d+\/roles\/(\d+)$/);
     if (role) return ok(Object.assign(w.roles.find(x => x.id === role[1]), body));
     if (/^\/channels\/\d+\/permissions\/\d+$/.test(path)) return ok(null, 204);
     const renamed = method === 'PATCH' && path.match(/^\/channels\/(\d+)$/);
+    if (renamed && body.topic) { w.topics[renamed[1]] = body.topic; return ok({ id: renamed[1] }); }
     if (renamed) {
       delete w.channels[Object.keys(w.channels).find(n => w.channels[n] === renamed[1])];
       w.channels[body.name] = renamed[1];

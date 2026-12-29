@@ -9,12 +9,30 @@ export const CHANNELS = {
   sortie: 'sortie',
   archon: 'archon-hunt',
   arbitration: 'arbitration',
+  weekly: 'weekly-reset', // everything that starts over on Monday
+  missions: 'mission-alerts', // limited-time alerts, and invasions with rare rewards
+  worlds: 'open-worlds', // day and night on the Plains, and the other worlds
   alertsSetup: 'alerts-setup', // where people choose which alerts ping them
   lfgRoles: 'lfg-roles', // where people pick their squad types
   lfg: 'lfg', // where everyone looks for a squad, and where /lfg posts
   welcome: 'welcome', // where newcomers read the rules and apply
   ranks: 'ranks', // the guide to ranking up
   applications: 'applications', // where Officers approve or reject them
+};
+// what each channel is for: /help lists them, and /setup makes them the channels' topics (it leaves a topic someone wrote alone)
+export const TOPICS = {
+  alertsSetup: 'Choose which alerts ping you',
+  missions: 'Limited-time alerts, and invasions with rare rewards',
+  baro: 'What Baro Ki’Teer sells, and when he’s back',
+  sortie: 'Today’s Sortie and what it can give',
+  archon: 'This week’s Archon Hunt and its shard',
+  weekly: 'What you can do once a week: Teshin, the Circuit, Archimedeas and Nightwave',
+  arbitration: 'This hour’s Arbitration',
+  worlds: 'Day and night on the Plains of Eidolon, and the other open worlds',
+  fissures: 'Every open Void Fissure, always up to date',
+  lfgRoles: 'Choose which squads you’re pinged for',
+  lfg: 'Find people to play with',
+  ranks: 'How to rank up in the clan',
 };
 
 // squad types for /lfg. Each one gets a role ("LFG Relics") that people tag in #lfg to ping whoever picked it.
@@ -26,8 +44,9 @@ export const LFG = [
   { name: 'Steel Path', emoji: '💀', what: 'Steel Path missions and the Circuit' },
   { name: 'Endless', emoji: '⏳', what: 'Arbitrations, Sanctuary Onslaught and long survivals' },
   { name: 'Liches', emoji: '👑', what: 'Kuva Liches, Sisters, Codas and Railjack' },
-  { name: 'Farming', emoji: '💎', what: 'resources, credits and levelling gear' },
+  { name: 'Farming', emoji: '💎', what: 'bounties, resources, credits and levelling gear' },
   { name: 'Help', emoji: '❓', what: 'quests, the star chart, or anything you’re stuck on' },
+  { name: 'Sorties', emoji: '🎯', what: 'the daily Sortie' },
 ].map(k => ({ ...k, role: `LFG ${k.name}` }));
 export const LFG_COLOR = 0xb78cff; // of these roles and the message in #lfg-roles
 
@@ -51,6 +70,9 @@ export const PING_ROLES = {
   'Archon Hunt': { emoji: '🏹', what: 'the new Archon Hunt, every week' },
   Arbitration: { emoji: '🏆', what: 'the new Arbitration, every hour' },
   Fissures: { emoji: '🌀', what: 'a new Steel Path Omnia fissure', was: 'Steel Path' },
+  'Weekly Reset': { emoji: '📅', what: 'Monday’s list of what you can do again' },
+  'Mission Alerts': { emoji: '🚨', what: 'a limited-time alert, or an invasion with a rare reward' },
+  'Open Worlds': { emoji: '🌙', what: 'night on the Plains of Eidolon, for hunting Eidolons' },
 };
 export const PING_COLOR = 0xff3d8b; // of these roles and the message in #alerts-setup
 // the clan's ranks, named as in the game, highest first. They're titles: only the ones in OFFICER_ROLES can do more.
@@ -85,6 +107,9 @@ export const STEEL_PATH_HOURS = 3;
 
 // only these Arbitration mission types ping, e.g. ['Survival', 'Defense']; null means all of them
 export const ARBITRATION_MISSIONS = null;
+
+// minutes before night falls on the Plains to ping the Open Worlds role
+export const NIGHT_MINUTES = 5;
 
 // hours before Baro leaves to post the reminder
 export const BARO_LEAVING_HOURS = 4;

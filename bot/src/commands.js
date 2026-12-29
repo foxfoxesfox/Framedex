@@ -1,11 +1,12 @@
 // Slash commands, their autocomplete, and the buttons under the bot's messages.
-import { CHANNELS, LFG, SITE, WISH_HOURS, WISH_MAX } from '../config.js';
+import { CHANNELS, LFG, SITE, TOPICS, WISH_HOURS, WISH_MAX } from '../config.js';
 import {
   REFINES, baroHere, byId, farm, farmRoute, findByName, fisMission, fisWhere, fmt, howToGet, isFounders, isOwnBlueprint, itemURL, link, liveSources, loadWorld,
   norm, openCount, openFissures, openFor, partOf, plat, priceDay, pricedBySlug, prices, rankedRelics, relicTier, relicValue, rewardDucats, rewardPlat, rewardRarity, search, searchPriced, setVsParts,
   sortDrops, status, topReward, wsStale,
 } from './framedex.js';
-import { EPHEMERAL, escMd, fit, getSetup, rest, ts } from './discord.js';
+import { EPHEMERAL, channelRef, escMd, fit, getSetup, rest, ts } from './discord.js';
+import { VIOLET, YELLOW, extraEmbed, findExtra, nowEmbed, searchExtras } from './game.js';
 import { applyClick, decide, formSent } from './members.js';
 import { rankClick } from './ranks.js';
 import { buildServer } from './setup.js';
@@ -13,11 +14,12 @@ import { buildServer } from './setup.js';
 const IMG = 'https://cdn.warframestat.us/img/';
 const COLOR = { warframe: 0xff3d8b, primary: 0xffd23f, secondary: 0xff9f43, melee: 0x2de2e6, archwing: 0xb78cff, companion: 0x8be04e, mod: 0x2de2e6, arcane: 0xb78cff, relic: 0xffd23f, resource: 0xc9c0ea };
 export const TIER_COLOR = { Lith: 0x8be04e, Meso: 0x2de2e6, Neo: 0xff3d8b, Axi: 0xffd23f, Requiem: 0xb78cff, Omnia: 0xf4f0ff };
-export const VIOLET = 0xb78cff, YELLOW = 0xffd23f;
 
 const TEXT = 3, INT = 4, SUB = 1;
 const text = (name, description, more) => ({ type: TEXT, name, description, required: true, ...more });
 export const COMMANDS = [
+  { name: 'help', description: 'What each channel is for, and everything I can do' },
+  { name: 'now', description: 'What’s on in Warframe right now' },
   { name: 'item', description: 'How to get an item, its best sources and its price', options: [text('name', 'Warframe, weapon, mod, arcane, relic or resource', { autocomplete: true })] },
   { name: 'relic', description: 'What a relic holds, what it’s worth and where to open it', options: [text('name', 'For example: Axi A21', { autocomplete: true })] },
   { name: 'farm', description: 'The best relics to open right now', options: [
@@ -50,6 +52,7 @@ const marketLink = it => (it.m ? `[warframe.market](https://warframe.market/item
 // live data is a bonus for lookups: without it the answer still comes, just without what's open now
 const world = () => loadWorld().catch(() => null);
 const notFound = what => whisper(`Nothing matches “${escMd(what)}”. Check the spelling, or pick a name from the list as you type.`);
+const priceless = n => `${n} has no daily average: those cover Prime parts and sets.`;
 const findItem = (value, cat) => { const it = byId.get(value); return it && (!cat || it.cat === cat) ? it : search(value, { cat, limit: 1 })[0]; };
 
 // ---------- lookups ----------
@@ -83,6 +86,8 @@ function farmField(f) {
 }
 
 export async function item(value) {
+  const extra = findExtra(value); // Forma, Rivens and the like aren't in the item list
+  if (extra) return extraEmbed(extra);
   const it = findItem(value);
   if (!it) return notFound(value);
   if (it.cat === 'relic') return relic(it.id);
@@ -153,10 +158,12 @@ export async function farmNow({ refinement: refine = 0, squad = 1, value = 'plat
 export function price(value) {
   const hit = pricedBySlug.get(value) || searchPriced(value, 1)[0];
   if (!hit) {
+    const extra = findExtra(value);
+    if (extra) return whisper(`${priceless(extra.n)} \`/item\` shows how to get it.`);
     const it = findItem(value);
     if (!it) return notFound(value);
     if (it.cat === 'relic') return whisper(`${link(it.id, it.n)} has no daily average of its own. \`/relic\` shows what opening it is worth.`);
-    return whisper(`${link(it.id, it.n)} has no daily average: those cover Prime parts and sets.${it.tradable && it.m ? ` See current listings on ${marketLink(it)}.` : ''}`);
+    return whisper(`${priceless(link(it.id, it.n))}${it.tradable && it.m ? ` See current listings on ${marketLink(it)}.` : ''}`);
   }
   const { slug, name, it, set } = hit, p = prices.get(slug), part = partOf(it, slug);
   const lines = [`**≈${plat(p.p)}** daily average`], whole = set && it ? setVsParts(it) : null;
@@ -189,6 +196,22 @@ export async function baro() {
   const ws = await world(), b = ws?.voidTrader;
   if (!b || new Date(b.expiry) < Date.now()) return { content: 'Live game data doesn’t show Baro’s next visit right now. Try again in a few minutes.' };
   return { embeds: [baroEmbed(b)] };
+}
+
+// ---------- finding your way ----------
+const now = async env => { const [ws, setup] = await Promise.all([world(), getSetup(env)]); return { embeds: [nowEmbed(ws, channelRef(setup))] }; };
+export function helpEmbed(setup) {
+  const at = key => (setup.channels[key] ? `<#${setup.channels[key]}>` : `#${CHANNELS[key]}`), about = keys => fit(keys.map(k => `${at(k)} · ${TOPICS[k]}`));
+  const squads = ['lfgRoles', 'lfg', 'ranks'], alerts = Object.keys(TOPICS).filter(k => !squads.includes(k));
+  return {
+    title: 'Finding your way around', url: SITE, color: VIOLET, description: 'I post what’s on in Warframe, help you find squads and look things up for you.',
+    fields: [
+      { name: 'New here?', value: `1. Pick your alerts in ${at('alertsSetup')}. Until you do, nothing there pings you.\n2. Pick what you like to play in ${at('lfgRoles')}.\n3. Stuck on a quest or boss? Use \`/lfg\` with **type: Help**.` },
+      { name: 'What’s on in the game', value: about(alerts) },
+      { name: 'Playing together', value: about(squads) },
+      { name: 'Commands, which work in any channel', value: fit(COMMANDS.filter(c => c.name !== 'help' && !c.default_member_permissions).map(c => `\`/${c.name}\` · ${c.description}`)) },
+    ],
+  };
 }
 
 // ---------- squads: the message itself is the roster, so nothing needs storing ----------
@@ -258,7 +281,7 @@ export async function autocomplete(i, env) {
   const label = it => choice(`${it.n}${it.vaulted ? ' (vaulted)' : ''}`, it.id);
   if (name === 'wish' && sub.name === 'remove') return (await wishes(env, i.member.user.id)).filter(r => r._name.includes(norm(q))).slice(0, 25).map(label);
   if (name === 'relic' || name === 'wish') return norm(q) ? search(q, { cat: 'relic' }).map(label) : farmFirst().map(label);
-  return norm(q).length > 1 ? search(q).map(label) : [];
+  return norm(q).length > 1 ? [...searchExtras(q).map(n => choice(n, n)), ...search(q).map(label)].slice(0, 25) : [];
 }
 // nothing typed yet: the relics worth the most
 const farmFirst = () => rankedRelics().slice(0, 25).map(x => x.r);
@@ -276,13 +299,16 @@ export async function route(i, env) {
     return { now: { type: 4, data: whisper('That button no longer works.') } };
   }
   const { name, options = [] } = i.data, args = Object.fromEntries(options.map(o => [o.name, o.value])), user = i.member.user.id;
-  const now = data => ({ now: Promise.resolve(data).then(data => ({ type: 4, data })) });
+  const at = data => ({ now: Promise.resolve(data).then(data => ({ type: 4, data })) });
   switch (name) {
+    // these two are long, so only the person who asked sees them
+    case 'help': return at(getSetup(env).then(setup => ({ embeds: [helpEmbed(setup)], flags: EPHEMERAL })));
+    case 'now': return { later: () => now(env), ephemeral: true };
     // a name that matches nothing is answered at once, so only the person who typed it sees that
-    case 'item': return findItem(args.name) ? { later: () => item(args.name) } : now(notFound(args.name));
-    case 'relic': return findItem(args.name, 'relic') ? { later: () => relic(args.name) } : now(notFound(args.name));
+    case 'item': return findExtra(args.name) || findItem(args.name) ? { later: () => item(args.name) } : at(notFound(args.name));
+    case 'relic': return findItem(args.name, 'relic') ? { later: () => relic(args.name) } : at(notFound(args.name));
     case 'farm': return { later: () => farmNow(args) };
-    case 'price': return now(price(args.name));
+    case 'price': return at(price(args.name));
     case 'baro': return { later: baro };
     case 'lfg': return { later: () => lfg(args, user, env), ephemeral: true };
     case 'wish': return { later: () => wish(options[0].name, options[0].options?.[0]?.value, user, env), ephemeral: true };

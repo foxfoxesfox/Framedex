@@ -42,12 +42,26 @@ async function arbitrations() {
   }
 }
 
+// what a Sortie can give, and how likely. The site's data leaves out rewards that aren't items, such as Rivens and Endo
+async function sortieRewards() {
+  try {
+    const res = await fetch('https://drops.warframestat.us/data/sortieRewards.json', { signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new Error(`answered ${res.status}`);
+    return (await res.json()).sortieRewards.map(r => [r.itemName, r.chance]);
+  } catch (err) {
+    console.warn(`No Sortie rewards (${err.message}). Sortie posts won't show the odds until the next deploy.`);
+    return [];
+  }
+}
+
+const [schedule, rewards] = await Promise.all([arbitrations(), sortieRewards()]);
 const out = {
   items,
   locs: (data.locs || []).map(l => l[0]),
   priceDay: prices.day,
   prices: Object.fromEntries(Object.entries(prices.prices).filter(([id]) => data.wfm[id]).map(([id, p]) => [data.wfm[id], p])),
-  arbitrations: await arbitrations(),
+  arbitrations: schedule,
+  sortieRewards: rewards,
 };
 const json = JSON.stringify(out);
 await mkdir(new URL('generated/', import.meta.url), { recursive: true });

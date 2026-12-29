@@ -1,5 +1,5 @@
 // Joining: a newcomer presses Apply in #welcome and fills in a form, and an officer approves or rejects it with one click.
-import { GUEST_ROLE, MEMBER_ROLE, OFFICER_ROLES, REAPPLY_HOURS, START_RANK } from '../config.js';
+import { CHANNELS, GUEST_ROLE, MEMBER_ROLE, OFFICER_ROLES, REAPPLY_HOURS, START_RANK } from '../config.js';
 import { EPHEMERAL, escMd, getSetup, isOfficer, rest, ts } from './discord.js';
 
 const say = content => ({ content, flags: EPHEMERAL });
@@ -47,12 +47,24 @@ export async function formSent(i, env) {
     ] }],
   });
   await env.KV.put(`apply:${user.id}`, 'waiting', { expirationTtl: 7 * DAY });
-  return say('Sent. An officer will look at it, and the clan channels show up once you’re approved.');
+  return say('Sent. An officer will look at it, and I’ll message you when it’s decided. The clan channels show up once you’re approved.');
+}
+
+// tells the applicant what was decided and what to do next. Not everyone allows messages from server members
+async function tell(env, user, { channels }, yes) {
+  const at = key => (channels[key] ? `<#${channels[key]}>` : `#${CHANNELS[key]}`);
+  const content = yes ? `You’re in! Welcome to Planarcadia, Tenno.\n\n1. Pick which game alerts ping you in ${at('alertsSetup')}.\n2. Pick what you like to play in ${at('lfgRoles')}, and find people in ${at('lfg')}.\n3. Type \`/help\` in the server to see what every channel and command is for.`
+    : `Your application to Planarcadia wasn’t approved this time. You can apply again in ${at('welcome')} after ${REAPPLY_HOURS} hours.`;
+  try {
+    const dm = await rest(env, 'POST', '/users/@me/channels', { recipient_id: user });
+    await rest(env, 'POST', `/channels/${dm.id}/messages`, { content, allowed_mentions: { parse: [] } });
+    return true;
+  } catch (err) { console.error('Message to applicant', err); return false; }
 }
 
 // an officer's click. The answer replaces the application message, so everyone in the channel sees who decided what
 export async function decide(yes, user, i, env) {
-  const { roles, guild } = await getSetup(env);
+  const setup = await getSetup(env), { roles, guild } = setup;
   if (!isOfficer(i.member, roles)) return { now: { type: 4, data: say(`Only ${OFFICER_ROLES.join(' or ')} can decide this.`) } };
   return { update: true, later: async () => {
     const give = yes ? MEMBER_ROLE : GUEST_ROLE, take = yes ? GUEST_ROLE : MEMBER_ROLE;
@@ -70,6 +82,7 @@ export async function decide(yes, user, i, env) {
     }
     if (yes || left) await env.KV.delete(`apply:${user}`);
     else await env.KV.put(`apply:${user}`, 'rejected', { expirationTtl: REAPPLY_HOURS * 3600 });
+    if (!left && !(await tell(env, user, setup, yes))) result += '\nThey don’t accept messages from me, so tell them yourself.';
     const fields = (i.message.embeds[0].fields || []).filter(f => f.name !== 'Decision').map(({ name, value, inline }) => ({ name, value, inline }));
     return {
       content: '', components: yes || left ? [] : buttons(user, true),

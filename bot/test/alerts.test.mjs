@@ -39,7 +39,15 @@ test('the first run posts what’s current, registers the commands, and running 
   assert.equal(w.posts('archon-hunt')[0].content, `<@&${ROLE['Archon Hunt']}>`);
   assert.ok([...w.messages.values()].every(m => (m.flags === 4096) !== /<@/.test(m.content)), 'silent, except for the people a message mentions');
   assert.equal(w.posts('fissures')[0].flags, 4096);
-  assert.equal(posted(w, 'baro').length, 0, 'Baro isn’t here');
+  assert.match(only('baro'), /next visit/);
+  assert.equal(only('weekly-reset'), 'This week in Warframe');
+  assert.equal(only('open-worlds'), 'Open worlds right now');
+  assert.equal(only('mission-alerts'), 'Invasion: Pallas (Ceres)', 'the everyday invasions are left out');
+  const says = name => JSON.stringify(w.posts(name)[0].embeds);
+  assert.match(says('sortie'), /level 80–100[\s\S]*Finish all three/);
+  assert.match(says('archon-hunt'), /\*\*Amber Archon Shard\*\*[\s\S]*Archon Boreal, Azure shard/);
+  assert.match(says('arbitration'), /Vitus Essence/);
+  assert.match(says('weekly-reset'), /Shotgun Riven Mod[\s\S]*Umbra Forma Blueprint for 150[\s\S]*Vectis[\s\S]*Nekros/);
   const calls = w.calls.length, writes = kv.writes;
   await run(e, clock + 1000);
   assert.deepEqual(w.calls.slice(calls).filter(c => !c.path.includes('/members?')), []);
@@ -64,24 +72,107 @@ test('the fissure board is one message, edited in place, and comes back if delet
   assert.equal(w.posts('fissures').length, 1);
 });
 
+test('the game’s alerts and rare invasions: one post each, gone when they’re over', async () => {
+  const { w, e } = start(), at = NOW + HOUR, list = () => w.posts('mission-alerts');
+  const pays = (faction, type) => ({ faction, reward: { items: [], countedItems: type ? [{ type, count: 1 }] : [], credits: 0 } });
+  w.ws.alerts = [
+    { expiry: new Date(at).toISOString(), expired: false, mission: { type: 'Defense', node: 'Outer Terminus (Pluto)', faction: 'Corpus', minEnemyLevel: 10, maxEnemyLevel: 20, nightmare: true, reward: { countedItems: [], items: ['Forma', 'Orokin Reactor'], credits: 10000 } } },
+    { expiry: new Date(at + HOUR).toISOString(), expired: false, mission: { type: 'Extermination', node: 'TauNode151', faction: 'FC_DAZANNAH', minEnemyLevel: 70, maxEnemyLevel: 75, reward: { countedItems: [{ type: 'H M Syndicate Medallion F', count: 2 }], items: [], credits: 0 } } },
+  ];
+  w.ws.invasions = w.ws.invasions.filter(i => i.node !== 'Pallas (Ceres)'); // the sample's own rare one
+  w.ws.invasions.push({ node: 'Cinxia (Ceres)', activation: new Date(NOW).toISOString(), completed: false, attacker: pays('Infested'), defender: pays('Corpus', 'Dera Vandal Barrel') });
+  await run(e); await run(e);
+  assert.equal(posted(w, 'mission-alerts').length, 3);
+  assert.deepEqual(list().map(m => m.content), [`<@&${ROLE['Mission Alerts']}>`, undefined, undefined], 'one sound for all of them');
+  assert.match(JSON.stringify(list()[0].embeds), /Nightmare mission\*\* · Corpus · level 10–20[\s\S]*Forma, Orokin Reactor and 10,000 credits/);
+  assert.match(JSON.stringify(list()[1].embeds), /not named in the game data yet[\s\S]*Dazannah[\s\S]*1 new item/);
+  assert.match(JSON.stringify(list()[2].embeds), /Dera Vandal Barrel, by helping the Corpus/);
+  assert.doesNotMatch(JSON.stringify(list()[2].embeds), /Infested/);
+  const all = w.ws.invasions;
+  w.ws.invasions = [];
+  await run(e);
+  assert.equal(list().length, 3, 'an empty list is a hiccup');
+  w.ws.invasions = all.slice(0, -1);
+  await run(e);
+  assert.equal(list().length, 2, 'that invasion is over');
+  await run(e, at + MIN);
+  assert.equal(list().length, 1);
+  await run(e, at + HOUR + MIN);
+  assert.equal(list().length, 0);
+});
+
+test('open worlds: one board that keeps time by itself, and a ping before each night', async () => {
+  const { w, e } = start(), dusk = Date.parse(w.ws.cetusCycle.expiry), nights = () => posted(w, 'open-worlds').filter(c => c.body.content);
+  await run(e);
+  assert.match(w.posts('open-worlds')[0].embeds[0].description, /Plains of Eidolon[\s\S]*Day until[\s\S]*No Eidolons[\s\S]*Kullervo/);
+  await run(e, dusk - 10 * MIN);
+  assert.equal(nights().length, 0);
+  for (let i = 0; i < 4; i++) await run(e, dusk + (i * 5 - 4) * MIN);
+  assert.equal(nights().length, 1);
+  assert.ok(nights()[0].body.content.startsWith(`<@&${ROLE['Open Worlds']}>`));
+  await run(e, dusk + 51 * MIN);
+  assert.equal(w.posts('open-worlds').length, 1, 'just the board during the day');
+  // the game data hasn't moved since: the next night is still counted right
+  await run(e, dusk + 151 * MIN);
+  assert.equal(nights().length, 2);
+  assert.match(w.posts('open-worlds')[0].embeds[0].description, /Night until[\s\S]*Eidolons are out/);
+});
+
+test('the week’s list is corrected in place when the game data catches up', async () => {
+  const { w, e } = start();
+  await run(e);
+  w.ws.duviriCycle.choices[0].choices = ['Hydroid', 'Mirage', 'Limbo'];
+  await run(e);
+  assert.equal(posted(w, 'weekly-reset').length, 1);
+  assert.match(JSON.stringify(w.posts('weekly-reset')[0].embeds), /Hydroid/);
+  // deleted by hand: it stays gone until next week
+  w.messages.delete(w.posts('weekly-reset')[0].id);
+  w.ws.duviriCycle.choices[0].choices = ['Gara', 'Khora', 'Revenant'];
+  await run(e); await run(e);
+  assert.equal(w.posts('weekly-reset').length, 0);
+  const reset = Date.parse(w.ws.archonHunt.expiry);
+  Object.assign(w.ws.archonHunt, { activation: new Date(reset).toISOString(), expiry: new Date(reset + 7 * 24 * HOUR).toISOString(), boss: 'Archon Boreal' });
+  await run(e, reset + MIN);
+  assert.match(JSON.stringify(w.posts('weekly-reset')[0].embeds), /\*\*Azure\*\* Archon Shard/);
+  assert.equal(w.posts('archon-hunt').length, 1, 'only the current one stays');
+});
+
+test('posts from before the rewards were added get them in place, without a second ping', async () => {
+  const { w, kv, e } = start(), a = w.ws.archonHunt, s = w.ws.sortie;
+  await kv.put('state', JSON.stringify({ sortie: s.activation, archon: `${a.activation}|${CH['archon-hunt']}` }));
+  w.messages.set('931', { id: '931', channel: CH['archon-hunt'], embeds: [{ title: 'Archon Hunt: Archon Nira', description: 'old' }] });
+  await run(e); await run(e);
+  assert.equal(posted(w, 'archon-hunt').length, 0);
+  assert.match(JSON.stringify(w.messages.get('931').embeds), /Amber Archon Shard/);
+  assert.equal(w.posts('sortie').length, 1);
+  assert.equal(w.posts('sortie')[0].content, undefined, 'its old post is gone, so there’s a new one, silently');
+  await run(e, Date.parse(a.expiry) + MIN);
+  assert.ok(!w.messages.has('931'));
+});
+
 test('Baro: arrival with stock and a ping, one reminder, no repeats', async () => {
   const { w, e } = start();
   const b = w.ws.voidTrader, arrive = Date.parse(b.activation), leave = Date.parse(b.expiry);
+  const sales = () => posted(w, 'baro').filter(c => c.body.content);
   await run(e, arrive - 5 * MIN);
+  assert.match(w.posts('baro')[0].embeds[0].description, /He lands/);
   await run(e, arrive + MIN);
-  assert.equal(posted(w, 'baro').length, 0, 'waits until his stock is known');
+  assert.equal(w.posts('baro').length, 0, 'waits until his stock is known');
   b.inventory = [{ item: 'Primed Flow', ducats: 350, credits: 110000 }, { item: 'Some Kiteer Sugatra', ducats: 100, credits: 1000 }];
   for (let i = 0; i < 5; i++) await run(e);
-  assert.equal(posted(w, 'baro').length, 1);
+  assert.equal(sales().length, 1);
   const [msg] = w.posts('baro');
   assert.ok(msg.content.startsWith(`<@&${ROLE.Baro}>`));
   assert.deepEqual(msg.allowed_mentions.roles, [ROLE.Baro]);
   assert.match(msg.embeds[0].description, /Primed Flow.*350 ducats/);
   for (const t of [leave - 5 * HOUR, leave - 3 * HOUR, leave - 2 * HOUR]) await run(e, t);
-  assert.equal(posted(w, 'baro').length, 2);
+  assert.equal(sales().length, 2);
   assert.match(w.posts('baro')[1].content, /Last call/);
   await run(e, leave + MIN);
-  assert.equal(w.posts('baro').length, 1, 'the reminder is cleared once he’s gone');
+  assert.equal(w.posts('baro').length, 0, 'cleared once he’s gone');
+  Object.assign(b, { activation: new Date(arrive + 336 * HOUR).toISOString(), expiry: new Date(leave + 336 * HOUR).toISOString(), inventory: [] });
+  await run(e); await run(e);
+  assert.match(w.posts('baro').map(m => m.embeds[0].title).join(), /^Baro Ki’Teer’s next visit$/);
 });
 
 test('sortie and archon post again only after they reset', async () => {
@@ -162,7 +253,7 @@ test('channels the bot can’t see yet are named, and it posts once it can', asy
   w.channels = {}; // Discord leaves out channels the bot has no View Channel permission for
   let s = await run(e);
   assert.equal(w.messages.size, 0);
-  assert.ok(s.problems.includes('Fissure board: #fissures not found'), s.problems.join('\n'));
+  assert.ok(s.problems.includes('Fissure board: #fissures not found') && s.problems.includes('Open worlds: #open-worlds not found'), s.problems.join('\n'));
   assert.match(await (await worker.fetch(new Request('https://bot.test/'), e, {})).text(), /allow View Channel/);
   w.channels = { ...CH };
   s = await run(e);
@@ -274,6 +365,7 @@ test('a busy day stays inside Cloudflare’s free plan', async () => {
   for (let i = 0; i < 288; i++) {
     // worst case: every fissure changes on every run
     w.ws.timestamp = new Date(clock).toISOString();
+    w.ws.alerts = Array.from({ length: 6 }, (_, n) => ({ expiry: new Date(clock + HOUR).toISOString(), mission: { type: 'Spy', node: `A${i}-${n} (Mars)`, reward: { items: ['Forma'] } } }));
     w.ws.fissures = Array.from({ length: 40 }, (_, n) => fissure(clock, { node: `N${i}-${n} (Void)`, isHard: n % 2 === 0, tier: ['Lith', 'Meso', 'Neo', 'Axi', 'Omnia'][n % 5] }));
     const before = w.calls.length;
     await run(e);

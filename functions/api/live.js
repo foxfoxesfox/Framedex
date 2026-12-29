@@ -5,7 +5,7 @@
 // timestamp says how old it is, and the site shows that age.
 const UPSTREAM = 'https://api.warframestat.us/pc/?language=en';
 const KEEP = ['timestamp', 'voidTrader', 'sortie', 'archonHunt', 'steelPath', 'nightwave', 'fissures', 'invasions', 'cetusCycle', 'vallisCycle', 'cambionCycle', 'duviriCycle', 'arbitration',
-  'alerts', 'vaultTrader', 'dailyDeals', 'zarimanCycle', 'earthCycle'];
+  'alerts', 'vaultTrader', 'dailyDeals', 'zarimanCycle', 'earthCycle', 'archimedeas'];
 
 const TIMEOUT = 7000; // the bot stops waiting after 8 seconds
 const reply = (body, seconds) => new Response(body, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': `public, max-age=${seconds}` } });
@@ -33,6 +33,7 @@ export async function onRequest(context) {
       type: m.type, node: m.node, faction: m.faction, minEnemyLevel: m.minEnemyLevel, maxEnemyLevel: m.maxEnemyLevel,
       nightmare: m.nightmare, archwingRequired: m.archwingRequired, reward: m.reward && { countedItems: m.reward.countedItems, items: m.reward.items, credits: m.reward.credits },
     } }));
+    if (slim.archimedeas) slim.archimedeas = slim.archimedeas.map(({ type, expiry, missions }) => ({ type, expiry, missions: missions?.map(m => m.missionType) }));
     if (slim.fissures) slim.fissures = slim.fissures.map(({ node, missionType, enemy, tier, expiry, expired, isStorm, isHard }) => ({ node, missionType, enemy, tier, expiry, expired, isStorm, isHard }));
     body = JSON.stringify(slim);
   } catch (err) {
