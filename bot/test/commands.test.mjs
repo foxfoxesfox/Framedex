@@ -211,6 +211,11 @@ test('/setup builds what’s missing from the server as it is today, and running
   assert.deepEqual(w.posts('lfg-roles')[0].components.map(x => x.components.length), [5, 3]);
   assert.match(all(w.posts('welcome')[0]), /Apply to join/);
 
+  // #welcome is read-only until someone lets the bot post there
+  w.fail = (method, path) => (path.startsWith(`/channels/${w.channels.welcome}/messages`) ? 403 : 0);
+  assert.match((await run()).content, new RegExp(`can’t post in <#${w.channels.welcome}>[^\\n]*Send Messages`));
+  w.fail = null;
+
   mine.position = 6;
   const counts = () => [w.extra.length, w.roles.length, w.posts('welcome').length, w.posts('lfg-roles').length], was = counts(), again = await run();
   assert.match(again.content, /already there[\s\S]*Nothing left to do/);

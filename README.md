@@ -108,7 +108,7 @@ You need one secret, the bot token. Treat it like a password: it goes from Disco
 
 **5. Let it into the private channels**
 
-1. In Discord, right-click the **Alerts** category → **Edit Category** → **Permissions** → add the bot's role, and allow **View Channel**, **Send Messages** and **Embed Links**.
+1. In Discord, right-click the **Alerts** category → **Edit Category** → **Permissions** → add the bot's role, and allow **View Channel**, **Send Messages** and **Embed Links**. In #welcome's own permissions, allow the bot's role **Send Messages**.
 2. In **Server Settings** → **Roles**, drag the bot's role to just below Officer. Discord only lets a bot give out roles below its own.
 3. In the same place, open the bot's role and turn on **Manage Channels**. It needs that only for `/setup`, so you can turn it off again afterwards.
 

@@ -9,7 +9,7 @@ const file = p => readFileSync(new URL('../../public/' + p, import.meta.url), 'u
 const els = new Map();
 const fakeEl = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, innerHTML: '', children: [], addEventListener() {}, insertAdjacentHTML() {}, setAttribute() {}, scrollIntoView() {}, querySelector: () => null, querySelectorAll: () => [] });
 const el = s => { if (!els.has(s)) els.set(s, fakeEl()); return els.get(s); };
-const document = { querySelector: s => (/^#(detail|side|live|rows|count|list-title|list-q|built|price)$/.test(s) ? el(s) : null), querySelectorAll: () => [], title: '' };
+const document = { querySelector: s => (/^#(detail|side|live|live-hint|rows|count|list-title|list-q|built|price)$/.test(s) ? el(s) : null), querySelectorAll: () => [], title: '' };
 const siteFetch = async p => (p.startsWith('data/') ? new Response(file(p)) : new Response('no', { status: 502 }));
 
 const src = file('app.js'), end = src.indexOf('\nbind();\n');
@@ -41,7 +41,7 @@ for (const [name, w] of [['no game data', null], ['live game data', ws]]) {
 }
 
 test('search lists the same items in the same order', () => {
-  const queries = ['rhino', 'rhino prime', 'rhino prime chassis', 'chassis', 'lith g1', 'axi a', 'primed', 'brton prme', 'energize', 'neurodes', 'rifle', 'forma', 'nikana prime blade', 'xqzwv'];
+  const queries = ['rhino', 'rhino prime', 'rhino prime chassis', 'chassis', 'lith g1', 'axi a', 'primed', 'brton prme', 'energize', 'neurodes', 'rifle', 'forma', 'nikana prime blade', 'incarnon', 'xqzwv'];
   for (const q of queries) {
     site.state.q = q;
     site.applyFilters();

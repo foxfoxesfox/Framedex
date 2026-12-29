@@ -10,7 +10,7 @@ const prices = await read('../public/data/prices.json');
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
 const drops = list => list?.map(d => pick(d, ['l', 'id', 'ch', 'chR', 'vaulted']));
 const items = data.items.map(it => ({
-  ...pick(it, ['id', 'n', 'cat', 't', 'tier', 'img', 'prime', 'vaulted', 'tradable', 'm', 'mr', 'build', 'farm', 'sold']),
+  ...pick(it, ['id', 'n', 'cat', 't', 'tier', 'img', 'prime', 'vaulted', 'tradable', 'm', 'mr', 'build', 'farm', 'sold', 'incarnon']),
   mod: it.mod && pick(it.mod, ['compat', 'rank', 'max']),
   drops: drops(it.drops),
   bpDrops: drops(it.bpDrops),

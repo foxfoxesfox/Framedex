@@ -24,7 +24,7 @@ for (const it of items) {
   if (!byName.has(it._name)) byName.set(it._name, it);
   if (it.prime && /^Primed /.test(it.n) && (it.cat === 'mod' || it.cat === 'arcane')) it.prime = false;
   it._subs = [...(it.parts || []), ...(it.rewards || [])].map(p => [norm(p.n), p.n]);
-  it._extra = norm([it.t, it.mod?.compat].filter(Boolean).join(' '));
+  it._extra = norm([it.t, it.mod?.compat, it.incarnon ? 'incarnon genesis' : ''].filter(Boolean).join(' '));
 }
 export const findByName = name => (name && byName.get(norm(name.replace(/ Blueprint$/i, '')))) || byName.get(norm(name || ''));
 

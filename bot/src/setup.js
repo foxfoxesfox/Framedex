@@ -79,14 +79,16 @@ export async function buildServer(i, env) {
 
   // applications: Officers only. The Staff category is hidden from the bot, so this may land outside it
   await create(CHANNELS.applications, { parent_id: channel('Staff', true)?.id, permission_overwrites: [everyone(VIEW), ...officers(VIEW | SEND), me] });
-  // #welcome is read-only, so the bot allows itself to post there
-  const welcome = channel(CHANNELS.welcome);
-  if (welcome) await step(`#${CHANNELS.welcome}`, () => rest(env, 'PUT', `/channels/${welcome.id}/permissions/${app.id}`, { type: 1, allow: me.allow }));
-  else problems.push(`I can’t see #${CHANNELS.welcome}, so I didn’t post the application button.`);
+  if (!channel(CHANNELS.welcome)) problems.push(`I can’t see #${CHANNELS.welcome}, so I didn’t post the application button.`);
 
   const setup = await getSetup(env, true, true), panels = (await env.KV.get('panels', 'json')) || {};
   for (const [key, id, message] of [['join', setup.channels.welcome, joinPanel()], ['lfg', setup.channels.lfgRoles, lfgPanel()]]) {
-    if (id) await step(`Message in <#${id}>`, async () => { panels[key] = await post(env, id, panels[key], message); });
+    if (id) await step(`Message in <#${id}>`, async () => {
+      try { panels[key] = await post(env, id, panels[key], message); } catch (err) {
+        if (err.status !== 403) throw err; // a read-only channel, like #welcome: an admin has to let the bot in
+        problems.push(`I can’t post in <#${id}>. Open its settings → Permissions, add my role, allow **Send Messages**, and run \`/setup\` again.`);
+      }
+    });
   }
   await env.KV.put('panels', JSON.stringify(panels));
 
