@@ -244,16 +244,19 @@ test('/setup builds what’s missing from the server as it is today, and running
   assert.deepEqual(get('ranks').permission_overwrites.map(o => [o.id, o.allow, o.deny]), [[ID.guild, '0', '2048'], [ID.app, '19456', '0']], 'everyone reads, only the bot writes');
   assert.match(all(w.posts('welcome')[0]), /Apply to join/);
 
-  // the second run adds the ranks: titles only, in order, right under the bot's own role
+  // the second run adds the ranks, as titles only, and says where to put them
   Object.assign(mine, { position: 60 });
   w.roles.find(x => x.name === 'Emanator').position = 90;
-  assert.match((await run()).content, /@Arbiter.*@Guest/);
+  assert.match((await run()).content, /@Arbiter.*@Guest[\s\S]*above Member, in this order: Arbiter, Pathstrider, .*Trailblazer, Guest\./);
   const by = name => w.roles.find(x => x.name === name), titles = RANKS.slice(2);
   for (const { name, color } of titles) assert.deepEqual([by(name).permissions, by(name).color, by(name).hoist, by(name).mentionable], ['0', color, true, false]);
-  const sorted = w.roles.filter(x => x.position < 60).sort((a, b) => b.position - a.position).map(x => x.name);
-  assert.deepEqual(sorted.slice(0, titles.length), titles.map(t => t.name));
-  assert.equal(sorted[titles.length], 'Member');
-  assert.ok(!w.calls.some(c => c.method === 'PATCH' && c.path.endsWith('/roles') && c.body.some(x => x.id === mine.id || x.id === ID.officer)), 'roles above the bot are left alone');
+
+  // a category the bot may not write in
+  w.extra = w.extra.filter(c => c.name !== 'ranks');
+  w.fail = (method, path) => (method === 'POST' && path.endsWith('/channels') ? 403 : 0);
+  assert.match((await run()).content, /not allowed to add #ranks[\s\S]*Duplicate Channel/);
+  w.fail = null;
+  assert.match((await run()).content, /#ranks/);
 
   // #welcome is read-only until someone lets the bot post there
   w.fail = (method, path) => (path.startsWith(`/channels/${w.channels.welcome}/messages`) ? 403 : 0);

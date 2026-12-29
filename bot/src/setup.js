@@ -54,7 +54,8 @@ export async function buildServer(i, env) {
     await step(`@${more.name}`, async () => { roles.push(await rest(env, 'POST', `/guilds/${guild}/roles`, { ...more, permissions: '0' })); made.push(`@${more.name}`); });
   }
   for (const name of OFFICER_ROLES) if (!role(name)) problems.push(`There’s no ${name} role. Rename the one your officers have in Server Settings → Roles, so I know who can approve people.`);
-  if (newTitles.length && !later) await step('Rank order', () => orderRanks(env, guild, app.id, titles.map(r => r.name), roles));
+  // new roles start at the bottom, and Discord doesn't let the bot move them all up. A name takes the colour of its highest role
+  if (newTitles.length && !later) problems.push(`So names show their rank’s colour, open Server Settings → Roles and drag the ranks to just above ${MEMBER_ROLE}, in this order: ${titles.map(r => r.name).join(', ')}.`);
 
   const allow = (id, type, yes, no = 0) => ({ id, type, allow: String(yes), deny: String(no) });
   const me = allow(app.id, 1, VIEW | SEND | EMBED);
@@ -98,7 +99,16 @@ export async function buildServer(i, env) {
   }
 
   // the rank guide sits with #welcome: everyone reads it, only the bot writes
-  await create(CHANNELS.ranks, { parent_id: channel(CHANNELS.welcome)?.parent_id || undefined, permission_overwrites: [everyone(SEND), me] });
+  if (!channel(CHANNELS.ranks)) {
+    try {
+      const c = await rest(env, 'POST', `/guilds/${guild}/channels`, { name: CHANNELS.ranks, type: 0, parent_id: channel(CHANNELS.welcome)?.parent_id || undefined, permission_overwrites: [everyone(SEND), me] });
+      channels.push(c);
+      made.push(`#${CHANNELS.ranks}`);
+    } catch (err) {
+      // 403: a category where the bot may not write, like the one #welcome is in
+      problems.push(err.status !== 403 ? `#${CHANNELS.ranks}: ${err.message}` : `I’m not allowed to add #${CHANNELS.ranks} next to #${CHANNELS.welcome}. Right-click #${CHANNELS.welcome} → **Duplicate Channel**, name it ${CHANNELS.ranks}, and run \`/setup\` again.`);
+    }
+  }
 
   // applications: officers only. The Staff category is hidden from the bot, so this may land outside it
   await create(CHANNELS.applications, { parent_id: channel('Staff', true)?.id, permission_overwrites: [everyone(VIEW), ...officers(VIEW | SEND), me] });
@@ -140,18 +150,6 @@ export async function buildServer(i, env) {
     made.length ? `**Done:** ${made.join(', ')}` : 'Everything was already there.',
     ...(problems.length ? ['', '**Still to do**', ...problems.map(p => `- ${p}`)] : ['Nothing left to do.']),
   ], 1900));
-}
-
-// new roles start at the bottom, but a name takes the colour of its highest role, so ranks go right under the bot's own role
-async function orderRanks(env, guild, me, names, roles) {
-  const now = await rest(env, 'GET', `/guilds/${guild}/roles`), top = now.find(r => r.tags?.bot_id === me);
-  if (!top) return;
-  // lowest first; on equal positions the newer role is lower
-  const below = now.filter(r => r.id !== guild && r.position < top.position).sort((a, b) => a.position - b.position || (a.id < b.id ? 1 : -1));
-  const ranks = names.map(n => below.find(r => norm(r.name) === norm(n))).filter(Boolean).reverse();
-  if (!ranks.length) return;
-  const order = [...below.filter(r => !ranks.includes(r)), ...ranks];
-  roles.splice(0, roles.length, ...await rest(env, 'PATCH', `/guilds/${guild}/roles`, order.map(({ id }, n) => ({ id, position: n + 1 }))));
 }
 
 // one standing message per panel: changed in place, or posted again if someone deleted it

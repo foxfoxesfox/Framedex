@@ -53,7 +53,6 @@ export function world() {
     }
     if (path === `/guilds/${ID.guild}/roles`) {
       if (method === 'GET') return ok(w.roles);
-      if (method === 'PATCH') { for (const { id, position } of body) w.roles.find(r => r.id === id).position = position; return ok(w.roles); }
       const r = { id: String(950000000000000000n + BigInt(w.next++)), position: 1, ...body };
       w.roles.push(r);
       return ok(r);
