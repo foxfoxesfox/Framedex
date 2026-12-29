@@ -5,7 +5,7 @@
   "description": "Quick-lookup catalogue for Warframe items, parts and relics",
   "type": "module",
   "scripts": {
-    "build": "node scripts/build-data.mjs",
+    "build": "node scripts/stamp.mjs && node scripts/build-data.mjs",
     "dev": "node scripts/dev.mjs"
   },
   "engines": { "node": ">=18" }

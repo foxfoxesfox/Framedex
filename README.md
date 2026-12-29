@@ -143,6 +143,7 @@ It's built for Cloudflare's free plan, which stops at its limits instead of char
 - `scripts/build-data.mjs`: pulls the WFCD category files and warframe.market's item list and daily prices, and writes `items.json` (about 3.5 MB, 490 KB gzipped), `locations.json` (about 1 MB, 135 KB gzipped, loaded only on location pages) and `prices.json`
 - `data/market.json`: saved warframe.market item list, reused by builds that can't reach warframe.market (not served)
 - `.github/workflows/prices.yml`: the daily price refresh
+- `scripts/stamp.mjs`: during Cloudflare's build, adds a version to `app.js` and `style.css` in `index.html`, so visitors never get a mix of old and new files after an update
 - `public/`: the site (`index.html`, `style.css`, `app.js`)
 - `functions/api/live.js`: world-state proxy (Baro, fissures, sortie, cycles, Nightwave, invasions), cached 60 seconds
 - `functions/api/price/[slug].js`: current warframe.market orders for one item, cached 3 minutes
