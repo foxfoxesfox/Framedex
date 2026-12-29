@@ -9,6 +9,7 @@ export const CHANNELS = {
   sortie: 'sortie',
   archon: 'archon-hunt',
   arbitration: 'arbitration',
+  alertsSetup: 'alerts-setup', // where people choose which alerts ping them
   lfgRoles: 'lfg-roles', // where people pick their squad types
   welcome: 'welcome', // where newcomers read the rules and apply
   applications: 'applications', // where Officers approve or reject them
@@ -39,7 +40,7 @@ export const RULES = [
   'No spam or self-promotion.',
 ];
 
-// alerts are silent unless someone turns their sound on in #lfg-roles, which gives them one of these roles.
+// alerts are silent unless someone turns their ping on in #alerts-setup, which gives them one of these roles.
 // Only the people with the role are notified
 export const PING_ROLES = {
   Baro: 'Baro Ki’Teer has arrived',

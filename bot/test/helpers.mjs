@@ -23,7 +23,7 @@ export class KV {
 
 export const ID = { guild: '900000000000000001', app: '900000000000000002', officer: '900000000000000101', user: '900000000000000201', other: '900000000000000202', third: '900000000000000203' };
 const ids = (start, names) => Object.fromEntries(names.map((n, k) => [n, String(BigInt(start) + BigInt(k + 1))]));
-export const CH = ids('910000000000000000', ['baro', 'fissures', 'sortie', 'archon-hunt', 'arbitration', 'welcome', 'applications', 'lfg-roles', ...LFG.map(k => k.channel)]);
+export const CH = ids('910000000000000000', ['baro', 'fissures', 'sortie', 'archon-hunt', 'arbitration', 'welcome', 'applications', 'alerts-setup', 'lfg-roles', ...LFG.map(k => k.channel)]);
 export const ROLE = { ...ids('920000000000000000', [...Object.keys(PING_ROLES), 'Warlord', 'Member', 'Guest', ...LFG.map(k => k.role)]), Officer: ID.officer };
 
 // what Discord would hold: messages by id, plus a log of every call
@@ -37,6 +37,7 @@ export function world() {
     w.calls.push({ method, path, body });
     const failed = w.fail?.(method, path);
     if (failed) return ok({ message: 'nope' }, failed);
+    if (path.startsWith('/webhooks/') && method === 'DELETE') return ok(null, 204);
     if (path.startsWith('/webhooks/')) { checkMessage(body); w.replies.push(body); return ok({}); }
     if (init.headers?.authorization !== 'Bot test.token') throw new Error('no bot token on ' + path);
     if (path === '/applications/@me') return ok({ id: ID.app, verify_key: rawKey });
@@ -64,7 +65,6 @@ export function world() {
     }
     if (path === `/applications/${ID.app}/guilds/${ID.guild}/commands`) { w.commands = body; return ok(body); }
     if (/\/members\/\d+\/roles\/\d+$/.test(path)) return ok(null, 204);
-    if (method === 'PATCH' && /\/members\/\d+$/.test(path)) return ok({});
     const m = path.match(/^\/channels\/(\d+)\/messages(?:\/(\d+))?$/);
     if (!m) throw new Error('unexpected call ' + method + ' ' + path);
     if (method === 'POST') { checkMessage(body); const id = String(930000000000000000n + BigInt(w.next++)); w.messages.set(id, { id, channel: m[1], ...body }); return ok({ id }); }
@@ -93,7 +93,7 @@ export function checkMessage(m) {
   if (/undefined|NaN|\[object|(?<![-\/\w])null\b/.test(JSON.stringify(m))) throw new Error('broken text: ' + JSON.stringify(m).match(/.{0,60}(undefined|NaN|\[object|(?<![-\/\w])null\b).{0,40}/)?.[0]);
 }
 
-export const env = kv => ({ DISCORD_TOKEN: 'test.token', KV: kv });
+export const env = kv => ({ DISCORD_TOKEN: 'test.token', KV: kv, BRIEF: 0 });
 export function request(payload, { at = Math.floor(Date.now() / 1000), key = privateKey, tamper = '' } = {}) {
   const body = JSON.stringify(payload);
   return new Request('https://bot.test/', { method: 'POST', body: body + tamper, headers: { 'x-signature-timestamp': String(at), 'x-signature-ed25519': sign(null, Buffer.from(at + body), key).toString('hex') } });

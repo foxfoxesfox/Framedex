@@ -56,7 +56,7 @@ warframe.market refuses requests from Cloudflare (403), both from the Pages buil
 | `/baro` | When Baro is here and what he sells |
 | `/lfg` | Posts a squad in the channel for that kind of run, with Join, Leave and Close buttons, and pings its role |
 | `/wish add`, `/wish remove`, `/wish list` | A relic list per person, with a ping when a fissure opens for one of them |
-| `/roles` | Officers only: posts the button for choosing squads and alert sounds, for example in another channel |
+| `/roles` | Officers only: posts the alert buttons from #alerts-setup in another channel |
 | `/setup` | Admins only: creates the bot's channels and roles and posts its messages. Safe to run again |
 
 Every 5 minutes it also checks the game and posts what's new, one channel per alert:
@@ -67,9 +67,9 @@ Every 5 minutes it also checks the game and posts what's new, one channel per al
 - **#archon-hunt**: the weekly Archon Hunt (mentions @Archon Hunt)
 - **#arbitration**: the current Arbitration (mentions @Arbitration every hour; the old one is deleted)
 
-Alerts are silent by default. People who want a sound tick that alert in #lfg-roles, which gives them its role; only they are mentioned and notified. For this, **Server Settings** → **Engagement** → **Default Notification Settings** has to be **Only @mentions**; `/setup` checks it. Wishlist pings always make a sound.
+Alerts are silent by default. People who want a ping press that alert's button in #alerts-setup, which gives them its role; only they are mentioned and notified. For this, **Server Settings** → **Engagement** → **Default Notification Settings** has to be **Only @mentions**; `/setup` checks it. Wishlist pings always make a sound.
 
-**Squads.** In #lfg-roles, **Choose squads and alerts** opens a popup with that person's own picks already ticked. Each squad they tick gives them a role, which opens its hidden channel, such as #lfg-relics; unticking it hides the channel. Saving posts no message. Anyone can tag these roles in a message, like `LF3 Archon Hunt @LFG Weeklies`, or use `/lfg`. The server owner and admins always see every channel.
+**Squads.** People press buttons in #lfg-roles to pick what they like to run. Each one gives them a role, which opens its hidden channel, such as #lfg-relics; pressing it again hides the channel. A private note confirms each click, lists what's on, and removes itself after a few seconds. Anyone can tag these roles in a message, like `LF3 Archon Hunt @LFG Weeklies`, or use `/lfg`. The server owner and admins always see every channel.
 
 **Joining.** Newcomers see only #welcome and #announcements. They read the rules, press **Apply to join** and give their Warframe name. The application lands in #applications, where an Officer clicks **Approve** (gives Member) or **Reject** (gives Guest).
 

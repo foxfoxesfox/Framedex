@@ -21,10 +21,9 @@ export default {
     if (i.type === 4) return json({ type: 8, data: { choices: await autocomplete(i, env) } });
     if (![2, 3, 5].includes(i.type)) return new Response('Unknown request', { status: 400 }); // command, button, form
 
-    const { now, later, ephemeral, update, quiet } = await route(i, env);
+    const { now, later, ephemeral, update } = await route(i, env);
     if (now) return json(await now);
-    if (quiet) { ctx.waitUntil(quietly(i, later)); return json({ type: 6 }); }
-    ctx.waitUntil(answer(i, later));
+    ctx.waitUntil(answer(i, later, env));
     if (update) return json({ type: 6 }); // the answer changes the message the button is on
     return json({ type: 5, data: ephemeral ? { flags: 64 } : {} });
   },
@@ -35,28 +34,23 @@ export default {
   },
 };
 
-// nothing to see when it worked. A problem goes to that person only, and leaves the message they clicked alone
-async function quietly(i, later) {
-  const problem = await later().catch(err => { console.error(err); return { content: 'That didn’t save. Try again in a minute.' }; });
-  if (!problem) return;
-  const res = await fetch(`https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ allowed_mentions: { parse: [] }, ...problem, flags: 64 }),
-  });
-  if (!res.ok) console.error('Reply failed', res.status, await res.text());
-}
-
+const BRIEF = 8000; // how long a short confirmation stays, in milliseconds
 // fills in the reply that shows as "thinking…"
-async function answer(i, later) {
+async function answer(i, later, env) {
   let data;
   try { data = await later(); } catch (err) {
     console.error(err);
     data = { content: 'That didn’t work. Try again in a minute.' };
   }
-  const { flags, ...message } = data; // whether a reply is private was settled when it started
-  const res = await fetch(`https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}/messages/@original`, {
+  const { flags, brief, ...message } = data; // whether a reply is private was settled when it started
+  const reply = `https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}/messages/@original`;
+  const res = await fetch(reply, {
     method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ allowed_mentions: { parse: [] }, ...message }),
   });
-  if (!res.ok) console.error('Reply failed', res.status, await res.text());
+  if (!res.ok) return console.error('Reply failed', res.status, await res.text());
+  if (!brief) return;
+  await new Promise(r => setTimeout(r, env.BRIEF ?? BRIEF)); // waiting costs no CPU time
+  await fetch(reply, { method: 'DELETE' }); // already dismissed is fine too
 }
 
 // opening the Worker's address in a browser shows how the setup is going (nothing secret)

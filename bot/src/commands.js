@@ -7,7 +7,7 @@ import {
 } from './framedex.js';
 import { EPHEMERAL, escMd, fit, getSetup, isOfficer, rest, ts } from './discord.js';
 import { applyClick, decide, formSent } from './members.js';
-import { buildServer, picksPanel } from './setup.js';
+import { alertsPanel, buildServer } from './setup.js';
 
 const IMG = 'https://cdn.warframestat.us/img/';
 const COLOR = { warframe: 0xff3d8b, primary: 0xffd23f, secondary: 0xff9f43, melee: 0x2de2e6, archwing: 0xb78cff, companion: 0x8be04e, mod: 0x2de2e6, arcane: 0xb78cff, relic: 0xffd23f, resource: 0xc9c0ea };
@@ -36,7 +36,7 @@ export const COMMANDS = [
     { type: SUB, name: 'remove', description: 'Take a relic off your list', options: [text('relic', 'A relic on your list', { autocomplete: true })] },
     { type: SUB, name: 'list', description: 'Show your list' },
   ] },
-  { name: 'roles', description: 'Officers: post the button for choosing squads and alert sounds' },
+  { name: 'roles', description: 'Officers: post the buttons that turn alert pings on and off' },
   { name: 'setup', description: 'Admins: create the bot’s channels and roles, and post its messages', default_member_permissions: '8' },
 ].map(c => ({ type: 1, ...c }));
 
@@ -227,42 +227,29 @@ function lfgClick(action, host, size, user, message) {
   return update(squad(title, ids.filter(id => id !== user), size));
 }
 
-// ---------- picks: which squads and alert sounds a person wants ----------
+// ---------- picks: one click turns a squad or an alert sound on or off ----------
 async function rolesPanel(member, env) {
   const { roles } = await getSetup(env);
-  return isOfficer(member, roles) ? picksPanel() : whisper('Only Officers can post this.');
+  return isOfficer(member, roles) ? alertsPanel() : whisper('Only Officers can post the alert buttons.');
 }
-// a shared message looks the same to everyone, so each person's own picks open in a popup, already ticked
-const GROUPS = {
-  squads: { label: 'Squads', description: 'Each one opens its channel and pings you when someone needs people.', options: LFG.map(k => ({ value: k.role, label: k.name, description: k.what })) },
-  sounds: { label: 'Alert sounds', description: 'Alerts are silent unless you tick them here.', options: Object.entries(PING_ROLES).map(([name, what]) => ({ value: name, label: name, description: what })) },
-};
-async function picksPopup(i, env) {
-  const { roles } = await getSetup(env);
-  const components = Object.entries(GROUPS).flatMap(([custom_id, { label, description, options }]) => {
-    const here = options.filter(o => roles[o.value]).map(o => ({ ...o, default: i.member.roles.includes(roles[o.value]) }));
-    return here.length ? [{ type: 18, label, description, component: { type: 22, custom_id, required: false, min_values: 0, options: here } }] : [];
-  });
-  if (!components.length) return { type: 4, data: whisper('The roles aren’t set up yet. An admin can fix that with `/setup`.') };
-  return { type: 9, data: { custom_id: 'picks', title: 'Your squads and alerts', components } };
-}
-// saves the popup in one request. Says nothing when it worked: the popup closes and the channels appear
-async function savePicks(i, env) {
-  const { roles, guild } = await getSetup(env), had = i.member.roles, want = new Set(had);
-  for (const { component } of i.data.components || []) {
-    // only the roles on offer, and only in a group that was sent back
-    for (const { value } of GROUPS[component?.custom_id]?.options || []) {
-      if (roles[value]) want[component.values?.includes(value) ? 'add' : 'delete'](roles[value]);
-    }
-  }
-  if (want.size === had.length && had.every(id => want.has(id))) return null;
+// a shared button looks the same to everyone, so a short private note says what changed and what's on, then removes itself
+async function roleClick(name, i, env) {
+  const { roles, channels, guild } = await getSetup(env), kind = LFG.find(k => k.role === name);
+  const id = (kind || Object.hasOwn(PING_ROLES, name)) && roles[name];
+  if (!id) return whisper(`I can’t find the ${escMd(name)} role. Let an Officer know.`);
+  const on = !i.member.roles.includes(id);
   try {
-    await rest(env, 'PATCH', `/guilds/${guild}/members/${i.member.user.id}`, { roles: [...want] });
+    await rest(env, on ? 'PUT' : 'DELETE', `/guilds/${guild}/members/${i.member.user.id}/roles/${id}`);
   } catch (err) {
     if (err.status !== 403) throw err;
-    return whisper('I’m not allowed to change those roles. An Officer needs to drag my role above them in Server Settings → Roles.');
+    return whisper('I’m not allowed to change that role. An Officer needs to drag my role above it in Server Settings → Roles.');
   }
-  return null;
+  const has = role => (roles[role] === id ? on : i.member.roles.includes(roles[role]));
+  const list = kind ? LFG.filter(k => has(k.role)).map(k => k.name) : Object.keys(PING_ROLES).filter(has);
+  const said = kind
+    ? (on ? `✅ **${kind.name} is on.**${channels[name] ? ` You can now see <#${channels[name]}>.` : ''}` : `⬜ **${kind.name} is off**, and its channel is hidden.`)
+    : (on ? `✅ **${name} is on.** You’ll be pinged when it’s posted.` : `⬜ **${name} is off.** You’ll still see the posts, without a ping.`);
+  return { ...whisper(`${said}\n${kind ? 'Your squads' : 'Your alerts'}: ${list.join(', ') || 'none'}`), brief: true };
 }
 
 // ---------- relic wishlist: one key per person and relic, so two changes at once can't undo each other ----------
@@ -304,10 +291,10 @@ const farmFirst = () => rankedRelics().slice(0, 25).map(x => x.r);
 // ---------- dispatch ----------
 // `later` answers "thinking…" at once and fills in the reply, for anything that waits on another server (Discord allows 3 seconds)
 export async function route(i, env) {
-  if (i.type === 5) return i.data.custom_id === 'picks' ? { later: () => savePicks(i, env), quiet: true } : { later: () => formSent(i, env), ephemeral: true };
+  if (i.type === 5) return { later: () => formSent(i, env), ephemeral: true }; // the only form is the application
   if (i.type === 3) {
     const [kind, a, b, c] = i.data.custom_id.split(':');
-    if (kind === 'mine' || kind === 'role') return { now: picksPopup(i, env) }; // 'role' is on messages from before the popup
+    if (kind === 'role') return { later: () => roleClick(a, i, env), ephemeral: true };
     if (kind === 'lfg') return { now: lfgClick(a, b, Number(c), i.member.user.id, i.message) };
     if (kind === 'join' && a === 'apply') return { now: applyClick(i, env) };
     if (kind === 'join' && (a === 'yes' || a === 'no')) return decide(a === 'yes', b, i, env);
