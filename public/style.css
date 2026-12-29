@@ -138,17 +138,7 @@ dd, .count, .cd, .world .v, .hs-score, .hiscore li::before, .pv, .ducats, .drops
 .world .v { color: var(--text-2); }
 .world b { color: var(--text); font-weight: 600; text-transform: capitalize; }
 .world .cd { color: inherit; }
-/* split-flap digits: one tile each, split across the middle; the unit sits between them, unboxed */
-.flaps { display: inline-flex; align-items: center; gap: 2px; vertical-align: top; }
-.flap { position: relative; display: inline-block; width: 15px; height: 22px; border-radius: 3px; background: #33275c linear-gradient(#43357a calc(50% - .5px), var(--bg) 0 calc(50% + .5px), #33275c 0); color: var(--text); font: 600 var(--fs-ui)/22px var(--body); font-variant-numeric: tabular-nums; text-align: center; }
-.flaps .u { margin: 0 4px 0 1px; color: var(--muted); font-size: var(--fs-meta); font-weight: 500; line-height: 22px; }
-.flaps .u:last-child { margin-right: 0; }
-.fx { position: absolute; inset: 0; border-radius: inherit; background: inherit; }
-.old-low, .new-low { clip-path: inset(50% 0 0 0); }
-.old-top { clip-path: inset(0 0 50% 0); animation: fall .14s var(--wait, 0ms) ease-in both; }
-.new-low { animation: land .16s calc(var(--wait, 0ms) + .14s) ease-out both; }
-@keyframes fall { to { transform: perspective(90px) rotateX(-90deg); } }
-@keyframes land { from { transform: perspective(90px) rotateX(90deg); } }
+.world .cd-t { font-size: var(--fs-ui); }
 a.world:hover, .live-row:hover { background: var(--raise); }
 /* cyan marks the one thing that's only sometimes there: Baro, while he's here */
 .dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 2px; background: var(--cyan); }
@@ -190,12 +180,17 @@ body.live .more-live { display: none; }
 .head-now { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 16px 0 8px; font-weight: 500; }
 .head-now b { font-size: var(--fs-page); font-weight: 600; line-height: 40px; }
 .head-now .cd { color: inherit; font-size: var(--fs-page); font-weight: 600; }
-.head-now .flap { width: 28px; height: 40px; border-radius: 6px; background: #1e163a linear-gradient(#2a2050 calc(50% - 1px), #000 0 calc(50% + 1px), #1e163a 0); font-size: 26px; line-height: 40px; }
-.head-now .flaps { gap: 3px; }
-/* the big tiles turn a little slower, so the fall can be seen */
-.head-now .old-top { animation-duration: .2s; }
-.head-now .new-low { animation-duration: .22s; animation-delay: calc(var(--wait, 0ms) + .2s); }
-.head-now .u { margin: 0 8px 0 2px; color: var(--on-color); font-size: var(--fs-body); line-height: 40px; }
+/* the page's timer is a split-flap board: one tile per digit, split across the middle; the unit sits between them, unboxed */
+.flaps { display: inline-flex; align-items: center; gap: 3px; vertical-align: top; }
+.flap { position: relative; display: inline-block; width: 28px; height: 40px; border-radius: 6px; background: #1e163a linear-gradient(#2a2050 calc(50% - 1px), #000 0 calc(50% + 1px), #1e163a 0); color: var(--text); font: 600 26px/40px var(--body); font-variant-numeric: tabular-nums; text-align: center; }
+.flaps .u { margin: 0 8px 0 2px; color: var(--on-color); font-size: var(--fs-body); font-weight: 500; line-height: 40px; }
+.flaps .u:last-child { margin-right: 0; }
+.fx { position: absolute; inset: 0; border-radius: inherit; background: inherit; }
+.old-low, .new-low { clip-path: inset(50% 0 0 0); }
+.old-top { clip-path: inset(0 0 50% 0); animation: fall .2s var(--wait, 0ms) ease-in both; }
+.new-low { animation: land .22s calc(var(--wait, 0ms) + .2s) ease-out both; }
+@keyframes fall { to { transform: perspective(90px) rotateX(-90deg); } }
+@keyframes land { from { transform: perspective(90px) rotateX(90deg); } }
 .departures li { grid-template-columns: 88px minmax(0, 1fr) auto; }
 .dep-at { font-weight: 600; font-variant-numeric: tabular-nums; }
 .dep-at small { display: block; color: var(--muted); font-size: var(--fs-meta); font-weight: 400; }
@@ -474,19 +469,16 @@ a.pill:hover { border-color: var(--magenta); color: var(--magenta-ink); }
 .hs-name a:hover { color: var(--magenta-ink); text-decoration-color: currentColor; }
 .hs-name small { display: block; font-weight: 400; font-size: var(--fs-meta); color: var(--muted); }
 .hs-score { font-size: var(--fs-score); font-weight: 600; line-height: 1.2; color: var(--yellow); white-space: nowrap; text-align: right; }
-.hs-score.soon { color: var(--magenta-ink); }
 .hs-score.cool { color: var(--text-2); }
-.hs-score .cd { color: inherit; font: inherit; }
-.hs-score .flap { color: inherit; }
+.hs-score .cd { font-size: inherit; font-weight: 400; }
 .hs-score .none { font: 500 var(--fs-meta)/1 var(--body); color: var(--muted); }
-.hs-name small .cd { color: var(--text-2); }
 /* a price column that mixes "6p" and "6.1p": the whole numbers step in by one decimal place, so the digits line up */
 .hiscore:has(.dec) .int, .card:has(.pv .dec) .pv .int { margin-right: calc(1ch + .28em); }
 /* links inside boards and lists are underlined, so it's clear what opens another page */
 .hs-name a, .drops .loc a, .part-head .nm a, .baro-inv a, .list a, .wish-list a, .route a, #live .card p a, .stat a { text-decoration: underline; text-decoration-color: var(--faint); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 /* scores step in character by character when a board first appears; a refreshed board ("still") just updates */
 .hiscore .hs-score { animation: tally .42s steps(7, end) both; animation-delay: calc(var(--i, 0) * 45ms); }
-.hiscore.still .hs-score, .hiscore .hs-score:has(.flapped) { animation: none; }
+.hiscore.still .hs-score, .hiscore .hs-score:has(.cd) { animation: none; }
 @keyframes tally { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 .t-Lith { --tier: var(--lith); } .t-Meso { --tier: var(--meso); } .t-Neo { --tier: var(--neo); } .t-Axi { --tier: var(--axi); } .t-Requiem { --tier: var(--requiem); } .t-Omnia { --tier: var(--omnia); }
 
@@ -572,7 +564,10 @@ p { text-wrap: pretty; }
 .seg button:hover { color: var(--text); }
 .seg button[aria-pressed="true"] { background: var(--cyan); color: var(--on-color); }
 
+/* timers: words in grey, the time in bold white, pink in its last ten minutes. Yellow stays for prices and scores */
 .cd { color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+.cd-t { color: var(--text); font-weight: 600; }
+.cd.soon .cd-t { color: var(--magenta-ink); }
 .list { list-style: none; margin: 0; padding: 0; font-size: var(--fs-ui); }
 .list li { padding: 8px 0; border-top: 1px solid var(--line-soft); }
 .list li:first-child { border-top: 0; padding-top: 0; }
@@ -653,12 +648,8 @@ p { text-wrap: pretty; }
   .ticker { gap: 8px; padding: 4px 16px; }
   .ticker > .worlds { margin-left: -2px; }
   .ticker > .worlds .world { padding: 4px 2px; }
-  /* three worlds side by side: slightly smaller names and tiles, so "Cambion Vome" isn't cut off */
+  /* three worlds side by side: slightly smaller names, so "Cambion Vome" isn't cut off */
   .ticker > .worlds .k { font-size: 13px; }
-  .ticker > .worlds .flap { width: 14px; }
-  .ticker > .worlds .flaps { gap: 1px; }
-  .ticker > .worlds .u { margin-right: 3px; }
-  .ticker > .worlds .u:last-child { margin-right: 0; }
   .ticker > .worlds > .world:nth-child(n + 4) { display: none; }
   .ticker > .worlds > .muted { padding-left: 2px; }
   .more-live { height: 44px; }
@@ -728,8 +719,8 @@ p { text-wrap: pretty; }
   .hiscore { --tag: 64px; }
   .departures li { grid-template-columns: 76px minmax(0, 1fr) auto; }
   /* days to seconds on one line */
-  .head-now .flap { width: 24px; height: 36px; font-size: 22px; line-height: 36px; }
-  .head-now .u { margin: 0 6px 0 1px; }
+  .flap { width: 24px; height: 36px; font-size: 22px; line-height: 36px; }
+  .flaps .u { margin: 0 6px 0 1px; }
   /* "Grineer 2h 05m 09s" fills the line; "left" is still read out */
   .head-now b ~ span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* weekly rows hold long lists of names, so the timer moves under the date */
@@ -756,9 +747,9 @@ p { text-wrap: pretty; }
   .baro-inv { max-height: none; overflow: visible; }
 }
 @media (max-width: 374px) {
-  .head-now .flap { width: 18px; height: 30px; border-radius: 4px; font-size: 18px; line-height: 30px; }
-  .head-now .flaps { gap: 2px; }
-  .head-now .u { margin: 0 4px 0 1px; font-size: var(--fs-meta); }
+  .flap { width: 18px; height: 30px; border-radius: 4px; font-size: 18px; line-height: 30px; }
+  .flaps { gap: 2px; }
+  .flaps .u { margin: 0 4px 0 1px; font-size: var(--fs-meta); }
   .ticker > .worlds > .world:nth-child(n + 3) { display: none; }
 }
 @media (max-width: 359px) {

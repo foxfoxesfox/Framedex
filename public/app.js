@@ -1105,8 +1105,7 @@ function uniqueInvasions(list) {
 // ---------- fissure rows, wishlist, clan ----------
 function fisRow(f) {
   const kind = f.isHard ? 'Steel Path' : f.isStorm ? 'Void Storm' : '';
-  const soon = new Date(f.expiry) - Date.now() < 10 * 60 * 1000;
-  return { tag: f.tier, tier: f.tier, name: fisMission(f), sub: [fisWhere(f), kind].filter(Boolean).join(' · '), score: flapCd(f.expiry), cls: soon ? 'soon' : '' };
+  return { tag: f.tier, tier: f.tier, name: fisMission(f), sub: [fisWhere(f), kind].filter(Boolean).join(' · '), score: cd(f.expiry) };
 }
 
 // wishlist parts whose relics have a fissure of their tier open right now
@@ -1393,7 +1392,7 @@ const dayName = t => (new Date(t).toDateString() === new Date().toDateString() ?
 const spell = min => { const m = Math.floor(min), s = Math.round((min - m) * 60), h = Math.floor(m / 60); return [h && `${h}h`, m % 60 && `${m % 60}m`, s && `${s}s`].filter(Boolean).join(' '); };
 // the departures board: when (your time), what, and how long until then
 const departures = (all, small = 'your local time') => { const rows = all.filter(r => new Date(r.at) > Date.now()); return !rows.length ? '' : `<div class="card"><h2>What’s next <small>${small}</small></h2><ol class="hiscore departures">
-  ${rows.map(r => `<li${r.weekly ? ' class="weekly"' : ''}><span class="dep-at">${r.weekly ? esc(dayName(r.at)) : `${esc(clock(r.at))}<small>${esc(dayName(r.at))}</small>`}</span><span class="hs-name">${r.name}${r.sub ? `<small>${r.sub}</small>` : ''}</span><span class="hs-score">${flapCd(new Date(r.at).toISOString())}</span></li>`).join('')}</ol></div>`; };
+  ${rows.map(r => `<li${r.weekly ? ' class="weekly"' : ''}><span class="dep-at">${r.weekly ? esc(dayName(r.at)) : `${esc(clock(r.at))}<small>${esc(dayName(r.at))}</small>`}</span><span class="hs-name">${r.name}${r.sub ? `<small>${r.sub}</small>` : ''}</span><span class="hs-score">${cd(new Date(r.at).toISOString())}</span></li>`).join('')}</ol></div>`; };
 const facts = (title, xs) => `<div class="card"><h2>${title}</h2><ul class="facts-list">${xs.filter(Boolean).map(x => `<li>${x}</li>`).join('')}</ul></div>`;
 const essence = (title, rows) => `<div class="card"><h2>${title}</h2><ul class="drops flat">${rows.map(([what, n]) => `<li><span class="loc">${what}</span><span class="ch"><b>${fmt(n)}</b> essence</span></li>`).join('')}</ul></div>`;
 // "Earth/Cetus (Level 10 - 30 Cetus Bounty)" → "Cetus Bounty, level 10–30"
@@ -1485,7 +1484,7 @@ async function renderLivePage(key, view, quiet = false) {
   if (view !== state.view) return;
   const p = ws && (WORLDS[key] ? worldPage(key) : ACTIVITIES[key]());
   const html = p ? `${liveCrumbs(p.name)}<div class="card marquee live-head" style="--hue:var(--cyan)"><h2>${p.name}</h2><div class="sub">${p.sub}</div>
-    ${p.until ? `<div class="head-now">${p.big ? `<b class="cap">${p.big}</b>` : ''}${flapCd(p.until, true)}<span>${p.left}</span></div>` : ''}${p.next ? `<div class="sub">${p.next}</div>` : ''}</div>
+    ${p.until ? `<div class="head-now">${p.big ? `<b class="cap">${p.big}</b>` : ''}${flapCd(p.until)}<span>${p.left}</span></div>` : ''}${p.next ? `<div class="sub">${p.next}</div>` : ''}</div>
     ${p.cards.join('')}
     <p class="note">${wsStale() ? `Game data from ${ago(wsAge())}, still checking for newer. ` : ''}Game facts from the <a href="https://wiki.warframe.com">Warframe Wiki</a>.</p>`
     : `${liveCrumbs('Not available')}<div class="card"><p style="margin:0">${ws ? 'The live game data doesn’t have this right now.' : 'Live game data didn’t load.'} It’s checked again every few minutes.</p></div>`;
@@ -1570,8 +1569,11 @@ const cdText = (exp, prefix, full) => {
 };
 // a whole platinum price in a column that also has decimals ("6p" under "6.1p") is marked, so CSS can keep their digits lined up
 const price = s => `<span class="${/\.\d+p$/.test(s) ? 'dec' : /\dp$/.test(s) ? 'int' : ''}">${esc(s)}</span>`;
-const cd = (exp, prefix = '') => `<span class="cd" data-exp="${esc(exp)}" data-prefix="${esc(prefix)}">${esc(cdText(exp, prefix))}</span>`;
-// split-flap timers, like a departures board: on the strip and the fissure board, where times stand on their own.
+// every timer looks the same: words in grey, the time in bold white, pink in its last ten minutes
+const soon = exp => { const ms = new Date(exp) - Date.now(); return ms > 0 && ms < 10 * 60 * 1000; };
+const cdHTML = (exp, prefix) => (left(exp) === 'ended' ? esc(cdText(exp, prefix)) : `${esc(prefix)}<span class="cd-t">${left(exp)}</span>`);
+const cd = (exp, prefix = '') => `<span class="cd${soon(exp) ? ' soon' : ''}" data-exp="${esc(exp)}" data-prefix="${esc(prefix)}">${cdHTML(exp, prefix)}</span>`;
+// the exception: the big timer on an activity's own page is a split-flap board that runs to the second.
 // Every unit after the first keeps two digits ("1h 05m 09s"), so the tiles stay put. Screen readers get the plain text.
 const FLAP_TIME = /^\d+[dhms]( \d+[dhms])*$/;
 function flapHTML(t) {
@@ -1579,7 +1581,7 @@ function flapHTML(t) {
   const tiles = n => [...n].map(d => `<span class="flap" data-d="${d}">${d}</span>`).join('');
   return `<span class="sr-only">${t}</span><span class="flaps" aria-hidden="true">${t.split(' ').map((p, i) => `${tiles(p.slice(0, -1).padStart(i ? 2 : 1, '0'))}<span class="u">${p.slice(-1)}</span>`).join('')}</span>`;
 }
-const flapCd = (exp, full = false) => { const t = cdText(exp, '', full); return `<span class="cd flapped"${full ? ' data-full' : ''} data-exp="${esc(exp)}" data-prefix="" data-t="${esc(t)}">${flapHTML(t)}</span>`; };
+const flapCd = exp => { const t = cdText(exp, '', true); return `<span class="cd flapped" data-exp="${esc(exp)}" data-t="${esc(t)}">${flapHTML(t)}</span>`; };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 // turn one tile from its old digit to the one it now shows: the old top half falls, the new bottom half lands
 function flip(tile, from, delay = 0) {
@@ -1657,7 +1659,6 @@ function jumpToLive(sec) {
 // the fissure board's scores tally in when it first appears (or you switch its type); the 5-minute refresh just updates it
 let liveShown = false;
 function renderLive(animate = !liveShown) {
-  const first = !liveShown;
   liveShown = true;
   if (!ws) return;
   rollWorlds();
@@ -1680,10 +1681,10 @@ function renderLive(animate = !liveShown) {
   // Each opens its own page (#/live/cetus); everything else that's live is in the "More live" menu.
   const cell = (sec, name, state, time, tip = '') => `<a class="world" href="#/live/${sec}"${tip ? ` title="${esc(tip)}"` : ''}><span class="k"><span class="n">${name}</span>${state ? ` <b>${esc(state)}</b>` : ''}</span><span class="v">${time}</span></a>`;
   const worlds = cyc.map(([n, c, key]) => over(c) ? cell(key, n, '', 'no new data')
-    : cell(key, n.replace('Orb ', '<span class="lbl-w">Orb </span>').replace(' Drift', '<span class="lbl-w"> Drift</span>'), c.state, flapCd(c.expiry), nextState(key) ? `Then ${stateName(nextState(key))}` : ''));
+    : cell(key, n.replace('Orb ', '<span class="lbl-w">Orb </span>').replace(' Drift', '<span class="lbl-w"> Drift</span>'), c.state, cd(c.expiry), nextState(key) ? `Then ${stateName(nextState(key))}` : ''));
   const here = '<span class="dot"></span>';
   $('#worlds').innerHTML = (stale ? `<span class="world tick-stale"><span class="k">Game data</span><span class="v">${ago(wsAge())}</span></span>` : '') + worlds.join('')
-    + (baroHere ? cell('baro', `${here}Baro Ki’Teer`, 'Here', flapCd(baro.expiry)).replace('class="world"', 'class="world baro"') : '');
+    + (baroHere ? cell('baro', `${here}Baro Ki’Teer`, 'Here', cd(baro.expiry)).replace('class="world"', 'class="world baro"') : '');
 
   // one row per thing: what it is, what it gives or who's in it, and the time left
   const row = (sec, name, what, time) => `<li><a class="live-row" href="#/live/${sec}"><span class="k">${name}</span><b>${what}</b>${time}</a></li>`;
@@ -1803,8 +1804,6 @@ function renderLive(animate = !liveShown) {
   $('#live').querySelectorAll('[data-sec]').forEach(el => { if (LIVE_PAGES.has(el.dataset.sec)) el.insertAdjacentHTML('beforeend', `<p class="note card-more"><a href="#/live/${el.dataset.sec}">What’s next and how it works ${icon('next')}</a></p>`); });
   if (/^live:/.test(state.current || '') && liveSettled) renderLivePage(state.current.slice(5), state.view, true);
   $('#fiss-seg')?.addEventListener('click', e => { const m = e.target.closest('button')?.dataset.mode; if (m) { fissMode = m; renderLive(true); } });
-  if (first) rollIn($('#worlds'));
-  if (animate) rollIn($('#live .hiscore') || $('#live'));
   // a strip item clicked before the game data arrived: open its card now
   if (liveJump) jumpToLive(liveJump);
   // a search typed before the game data arrived gets its live row now
@@ -1815,11 +1814,10 @@ function tickCountdowns() {
   let ended = false;
   document.querySelectorAll('.cd[data-exp]').forEach(el => {
     if (left(el.dataset.exp) === 'ended') ended = true;
-    const t = cdText(el.dataset.exp, el.dataset.prefix, 'full' in el.dataset);
-    if (el.classList.contains('flapped')) setFlaps(el, t); else el.textContent = t;
-    // board rows turn pink in their last ten minutes, as the clock runs
-    const sc = el.closest('.hs-score');
-    if (sc) sc.classList.toggle('soon', new Date(el.dataset.exp) - Date.now() < 10 * 60 * 1000);
+    if (el.classList.contains('flapped')) { setFlaps(el, cdText(el.dataset.exp, '', true)); return; }
+    if (el.textContent === cdText(el.dataset.exp, el.dataset.prefix)) return;
+    el.innerHTML = cdHTML(el.dataset.exp, el.dataset.prefix);
+    el.classList.toggle('soon', soon(el.dataset.exp));
   });
   // a world just changed: show its next state straight away
   const moved = rollWorlds();
