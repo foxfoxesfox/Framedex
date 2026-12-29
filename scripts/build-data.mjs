@@ -186,7 +186,8 @@ function farmFor(name) {
   if (!farmSrc) return;
   const planets = Object.entries(farmSrc.regions).filter(([, list]) => list.includes(name)).map(([p]) => p);
   const res = farmSrc.resources[name];
-  const bosses = (farmSrc.bosses[name] || []).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  // some sources come with no chance in the drop tables (null): they're kept, unnumbered, after the ones with odds
+  const bosses = (farmSrc.bosses[name] || []).sort((a, b) => (b[1] ?? -1) - (a[1] ?? -1) || a[0].localeCompare(b[0]));
   if (!planets.length && !bosses.length) return;
   const perPlanet = {};
   const spots = farmSrc.nodes
@@ -205,7 +206,7 @@ function farmFor(name) {
     ...(() => {
       const shown = (bosses.some(b => b[1] >= 5) ? bosses.filter(b => b[1] >= 5) : bosses.slice(0, 3)).slice(0, 6);
       const rest = bosses.slice(shown.length);
-      return { enemies: shown.map(([n, ch]) => [n, round(ch)]), moreEnemies: rest.length || undefined, moreMax: rest.length ? round(rest[0][1]) : undefined };
+      return { enemies: shown.map(([n, ch]) => [n, ch == null ? null : round(ch)]), moreEnemies: rest.length || undefined, moreMax: rest[0]?.[1] != null ? round(rest[0][1]) : undefined };
     })(),
   });
 }
@@ -497,8 +498,12 @@ for (const e of items) for (const p of e.parts || []) {
   }
 }
 for (const e of items) for (const rw of e.rewards || []) {
+  // a reward that's an item itself (Kuva, a mod) links to its own page; a prime part links to the item it builds.
+  // Looking Kuva up as a part would find Excalibur Umbra, which uses it as an ingredient.
+  const own = byUnique.get(rw.u);
   const parent = partParent.get(rw.u) || partParent.get(rw.u?.replace(/Blueprint$/, 'Component'));
-  if (parent) rw.id = parent.id;
+  if (own && own.cat !== 'relic') rw.id = own.id;
+  else if (parent) rw.id = parent.id;
   delete rw.u;
 }
 // part drops (e.g. "Rhino Chassis Blueprint" from Venus/Fossa) feed the location index under the parent item

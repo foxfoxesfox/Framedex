@@ -520,8 +520,10 @@ function farmCard(it, f) {
   const boosters = f.boost != null || f.chance != null ? `<div class="label">Boosters</div><ul class="drops flat">
       ${f.boost != null ? boostRow('Resource Booster', f.boost ? '<b>Doubles</b> each pickup' : 'No effect') : ''}
       ${f.chance != null ? boostRow('Resource Drop Chance Booster', f.chance ? '<b>Doubles</b> how often it drops' : 'No effect') : ''}</ul>` : '';
-  const enemies = f.enemies?.length ? `<div class="label">Dropped by</div><ul class="drops flat">${f.enemies.map(([n, ch]) => `<li><span class="loc">${esc(n)}</span><span class="ch"><b>${ch}%</b></span></li>`).join('')}</ul>
-    <p class="note">Odds from DE’s drop tables, out of that source’s resource drops.${f.moreEnemies ? ` ${fmt(f.moreEnemies)} more ${f.moreEnemies === 1 ? 'source drops' : 'sources drop'} it at ${f.moreMax}% or less.` : ''}</p>` : '';
+  // the drop tables give some sources no odds: those rows name the source and leave the number out
+  const anyOdds = f.enemies?.some(([, ch]) => ch != null);
+  const enemies = f.enemies?.length ? `<div class="label">Dropped by</div><ul class="drops flat">${f.enemies.map(([n, ch]) => `<li><span class="loc">${esc(n)}</span><span class="ch">${ch != null ? `<b>${ch}%</b>` : ''}</span></li>`).join('')}</ul>
+    <p class="note">${anyOdds ? 'Odds from DE’s drop tables, out of that source’s resource drops.' : 'DE’s drop tables list these sources without odds.'}${f.moreEnemies ? ` ${fmt(f.moreEnemies)} more ${f.moreEnemies === 1 ? 'source drops' : 'sources drop'} it${f.moreMax != null ? ` at ${f.moreMax}% or less` : ''}.` : ''}</p>` : '';
   const missions = it.drops?.length ? `<div class="label">Mission rewards and caches</div><ul class="drops flat">${dropsHTML(it.drops, 4)}</ul>` : '';
   return `<div class="card"><h2>How to get it</h2>
     ${lines.length ? `<div class="route">${lines.map(l => `<p>${l}</p>`).join('')}</div>` : ''}
