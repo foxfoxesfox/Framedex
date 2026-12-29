@@ -140,15 +140,30 @@ export function sortDrops(drops, tiers) {
   const rank = d => (d.id && d.vaulted ? 2 : d.id && openCount(tiers, relicTier(d.l)) ? 0 : 1);
   return [...drops].sort((a, b) => rank(a) - rank(b) || (b.ch ?? 0) - (a.ch ?? 0) || coll.compare(a.l, b.l));
 }
-// average platinum per opening: `key` is 'ch' (Intact) or 'chR' (Radiant)
-export const relicValue = (r, key = 'ch') => r.rewards.reduce((t, x) => t + ((x[key] ?? x.ch) / 100) * (prices.get(x.m)?.p ?? 0), 0);
-export const topReward = r => [...r.rewards].sort((a, b) => (prices.get(b.m)?.p ?? 0) - (prices.get(a.m)?.p ?? 0))[0];
-export const rankedRelics = () => items.filter(i => i.cat === 'relic' && !i.vaulted && i.rewards?.length)
-  .map(r => ({ r, v: relicValue(r) })).sort((a, b) => b.v - a.v);
+export const REFINES = ['Intact', 'Exceptional', 'Flawless', 'Radiant'];
+const REFINE_CH = { Common: [25.33, 23.33, 20, 16.67], Uncommon: [11, 13, 17, 20], Rare: [2, 4, 6, 10] };
+export const rewardRarity = r => (r.ch >= 20 ? 'Common' : r.ch >= 5 ? 'Uncommon' : 'Rare');
+const chanceAt = (r, k) => (k === 0 ? r.ch : k === 3 && r.chR != null ? r.chR : REFINE_CH[rewardRarity(r)][k]);
+export const rewardPlat = x => prices.get(x.m)?.p ?? 0;
+export const rewardDucats = x => (x.id && byId.get(x.id)?.parts?.find(p => partBase(p.n) === partBase(x.n))?.ducats) || 0;
+// average value of one opening; in a squad, of the best of `squad` rewards (public/app.js explains the formula)
+export function relicValue(rewards, valueOf = rewardPlat, refine = 0, squad = 1) {
+  const rows = rewards.map(r => ({ p: chanceAt(r, refine) / 100, v: valueOf(r) })).sort((a, b) => b.v - a.v);
+  if (squad <= 1) return rows.reduce((t, x) => t + x.p * x.v, 0);
+  let better = 0, total = 0;
+  for (const x of rows) {
+    total += x.v * ((1 - better) ** squad - Math.max(0, 1 - better - x.p) ** squad);
+    better += x.p;
+  }
+  return total;
+}
+export const topReward = (r, valueOf = rewardPlat) => [...r.rewards].sort((a, b) => valueOf(b) - valueOf(a))[0];
+export const rankedRelics = (valueOf, refine, squad) => items.filter(i => i.cat === 'relic' && !i.vaulted && i.rewards?.length)
+  .map(r => ({ r, v: relicValue(r.rewards, valueOf, refine, squad) })).sort((a, b) => b.v - a.v);
 
 // the site's Farm now page: every open tier with its best relics, and the three best relics to open right now
-export function farm(ws) {
-  const tiers = openFissures(ws), ranked = rankedRelics();
+export function farm(ws, { valueOf, refine, squad } = {}) {
+  const tiers = openFissures(ws), ranked = rankedRelics(valueOf, refine, squad);
   const latest = list => [...list].sort((a, b) => new Date(b.expiry) - new Date(a.expiry))[0];
   const rows = TIERS.map(tier => {
     const t = tiers.get(tier);
@@ -174,15 +189,66 @@ export function status(it) {
   return it.cat === 'relic' || it.prime ? 'Unvaulted' : '';
 }
 
+// vendors: [vendor, cost, currency, 1 when it's the blueprint that's sold, rank needed]
+const priceOf = ([, cost, cur]) => `${cost != null ? `${fmt(cost)} ` : ''}${cur}`;
+function vendorLine(sold, lead) {
+  const shown = sold.slice(0, 2).map(s => (s[1] != null
+    ? `${s[0]}${s[4] ? ` (${s[4]})` : ''} for ${priceOf(s)}`
+    : `${s[0]} (${[s[4], s[2]].filter(Boolean).join(', ')})`));
+  const more = sold.length > 2 ? `, plus ${sold.length - 2} more` : '';
+  return `${lead || (sold[0][3] ? 'The blueprint is sold by' : 'Sold by')} ${shown.join(' or ')}${more}.`;
+}
+const WEAPON_CATS = new Set(['primary', 'secondary', 'melee', 'archwing', 'companion']);
+function familyLine(it) {
+  if (!WEAPON_CATS.has(it.cat) || it.prime) return '';
+  if (/^Kuva /.test(it.n)) return 'Earned from a Kuva Lich that carries it.';
+  if (/^Tenet /.test(it.n)) return 'Earned from a Sister of Parvos who carries it.';
+  if (/^(Dual )?Coda /.test(it.n)) return 'Earned from a Technocyte Coda that carries it.';
+  if (/^Prisma /.test(it.n)) return 'Baro Ki’Teer sells it on some visits.';
+  if (/ (Wraith|Vandal)$/.test(it.n)) return 'It comes from limited-time sources: events, invasions or Baro Ki’Teer.';
+  if (/^Mk1-/.test(it.n)) return 'Sold in the in-game Market for credits.';
+  if (/^Dex /.test(it.n)) return 'A Warframe anniversary gift.';
+  return '';
+}
+const noSource = it => `No source in our data${it.tradable ? ', but you can trade for it' : ''}. The wiki may know more.`;
+
+// a farmable resource: which planets have it, and who sells it
+const orList = xs => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}`);
+function wherePlaces(planets) {
+  const inside = planets.filter(p => /^(Void|Kuva Fortress)$/.test(p)).map(p => `the ${p}`);
+  const on = planets.filter(p => !/^(Void|Kuva Fortress)$/.test(p));
+  return [on.length && `on ${orList(on)}`, inside.length && `in ${orList(inside)}`].filter(Boolean).join(', or ');
+}
+export function farmRoute(it, f) {
+  const lines = [];
+  if (f.planets?.length) {
+    const rar = f.rarity ? ` It’s ${/^[aeiou]/i.test(f.rarity) ? 'an' : 'a'} ${f.rarity.toLowerCase()} drop${f.amt ? `, ${f.amt[0]}–${f.amt[1]} at a time` : ''}.` : '';
+    const order = p => { const k = (f.spots || []).findIndex(sp => sp.planet === p); return k < 0 ? 99 : k; };
+    lines.push(`Any enemy ${wherePlaces([...f.planets].sort((a, b) => order(a) - order(b)))} can drop it.${rar}`);
+  } else if (f.enemies?.length) {
+    lines.push('Only the sources below drop it.');
+  }
+  if (it.sold?.length) lines.push(vendorLine(it.sold, 'You can also buy it from'));
+  if (it.tradable) lines.push('You can also trade for it.');
+  return lines;
+}
+
 export function howToGet(it, ws) {
   const lines = [];
+  const family = familyLine(it);
+  // the family's source, then any vendor; a Tenet weapon a vendor sells is Ergo Glast's, not a Sister's
+  const famOrVendor = () => {
+    if (!it.sold?.length) return family;
+    if (/^Tenet /.test(it.n)) return vendorLine(it.sold);
+    return [family, vendorLine(it.sold)].filter(Boolean).join(' ');
+  };
   const parts = (it.parts || []).filter(p => p.drops?.length || p.ducats || isOwnBlueprint(it, p));
   const tiers = openFissures(ws);
   if (isFounders(it)) {
     lines.push('A 2012–2013 Founders reward. It can’t be traded or obtained now.');
   } else if (isPrimed(it)) {
     const here = liveSources(ws).get(it._name)?.startsWith('Baro');
-    lines.push(here ? 'Baro has it this visit, or trade for it.' : 'Baro sells it on some visits, or trade for it.');
+    lines.push(here ? 'Baro Ki’Teer has it this visit. You can also trade for it.' : 'Baro Ki’Teer sells it on some visits. You can also trade for it.');
   } else if (it.parts?.length && it.prime) {
     if (it.vaulted) {
       lines.push('Vaulted, so trade for it.');
@@ -199,7 +265,7 @@ export function howToGet(it, ws) {
     if (bp?.drops?.length) lines.push(`The blueprint drops from ${locLink(bp.drops[0].l)}${bp.drops[0].ch ? ` (${bp.drops[0].ch}%)` : ''}.`);
     else if (it.bpDrops?.length) lines.push(`The blueprint drops from ${locLink(it.bpDrops[0].l)}${it.bpDrops[0].ch ? ` (${it.bpDrops[0].ch}%)` : ''}.`);
     else if (it.build?.bp) lines.push(`Buy the blueprint from the in-game Market for ${fmt(it.build.bp)} credits.`);
-    else lines.push('The blueprint isn’t a mission drop or sold for credits. Check the wiki for its source.');
+    else lines.push(famOrVendor() || 'Where the blueprint comes from isn’t in our data. The wiki may know.');
     const where = [...new Set(it.parts.filter(p => !isOwnBlueprint(it, p) && p.drops?.length).map(p => p.drops[0].l))];
     if (where.length) {
       const shown = where.slice(0, 3).map(locLink), extra = where.length - 3;
@@ -212,11 +278,15 @@ export function howToGet(it, ws) {
     const where = best.id ? link(best.id, best.l) : locLink(best.l);
     const odds = !best.ch ? `Best odds: ${where}.` : tied > 1 ? `Best odds: ${best.ch}%, at ${where} and ${tied - 1} more.` : `Best odds: ${where} at ${best.ch}%.`;
     lines.push(`It drops in ${it.drops.length >= 12 ? 'many places' : `${it.drops.length} ${it.drops.length === 1 ? 'place' : 'places'}`}. ${odds}${it.tradable ? ' You can also trade for it.' : ''}`);
+    if (it.sold?.length) lines.push(vendorLine(it.sold, 'Or buy it from'));
   } else if (it.cat === 'relic') {
     if (it.vaulted) lines.push('Vaulted. Trade for one or wait for Prime Resurgence.');
-  } else if (it.cat !== 'resource') {
-    lines.push(`Not a mission drop. Check the wiki for its source${it.tradable ? ', or trade for it' : ''}.`);
+    if (it.sold?.length) lines.push(vendorLine(it.sold));
+  } else if (it.cat !== 'resource' || it.sold?.length) {
+    const src = famOrVendor();
+    lines.push(src ? `${src}${it.tradable && !/trade/.test(src) ? ' You can also trade for it.' : ''}` : noSource(it));
   }
+  if ((it.prime || isPrimed(it)) && it.sold?.length && !isFounders(it)) lines.push(vendorLine(it.sold, 'Also sold by'));
   return lines;
 }
 

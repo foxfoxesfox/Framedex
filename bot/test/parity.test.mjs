@@ -15,11 +15,9 @@ const siteFetch = async p => (p.startsWith('data/') ? new Response(file(p)) : ne
 const src = file('app.js'), end = src.indexOf('\nbind();\n');
 assert.ok(end > 0, 'app.js no longer starts with bind(); update this test');
 const site = new Function('document', 'fetch', 'localStorage', 'location', 'matchMedia', `${src.slice(0, end)}
-  return { state, loadItems, applyFilters, howToGet, load48, renderFarm, fillPrices, statusBadge, setWorld: w => { ws = w; liveResolve(); } };`)(
+  return { state, loadItems, applyFilters, howToGet, load48, renderFarm, fillPrices, statusBadge, farmCard, farmPrefs, setWorld: w => { ws = w; liveResolve(); } };`)(
   document, siteFetch, { getItem: () => null, setItem() {} }, { hash: '' }, () => ({ matches: false }));
 await site.loadItems();
-// the bot leaves out source rows that name a relic as "undefined" (see build.mjs)
-for (const it of site.state.items) for (const x of [it, ...(it.parts || [])]) if (x.drops) x.drops = x.drops.filter(d => !/\bundefined\b/.test(d.l));
 
 const bot = await import('../src/framedex.js');
 const ws = sample();
@@ -34,6 +32,10 @@ for (const [name, w] of [['no game data', null], ['live game data', ws]]) {
     for (const it of site.state.items) {
       assert.deepEqual(bot.howToGet(bot.byId.get(it.id), w).map(plainMD), site.howToGet(it).map(plainHTML), it.n);
       assert.equal(bot.status(bot.byId.get(it.id)), plainHTML(site.statusBadge(it)), it.n);
+      if (it.farm) {
+        const card = site.farmCard(it, it.farm), route = card.match(/<div class="route">([\s\S]*?)<\/div>/)?.[1] || '';
+        assert.equal(bot.farmRoute(bot.byId.get(it.id), it.farm).join(''), plainHTML(route), it.n);
+      }
     }
   });
 }
@@ -48,13 +50,17 @@ test('search lists the same items in the same order', () => {
   }
 });
 
-test('Farm now recommends the same relics with the same scores', async () => {
+test('Farm now recommends the same relics with the same scores, at every setting', async () => {
   site.setWorld(ws);
+  for (const by of ['plat', 'ducats']) for (const squad of [1, 4]) for (const refine of [0, 1, 2, 3]) {
+  Object.assign(site.farmPrefs, { by, squad, refine });
   await site.renderFarm(site.state.view);
   const html = el('#detail').innerHTML, card = html.slice(html.indexOf('Best relics right now'), html.indexOf('For your wishlist'));
   const want = [...card.matchAll(/<li>[\s\S]*?href="#\/i\/([^"]+)"[\s\S]*?hs-score[^>]*>([\s\S]*?)<\/span><\/li>/g)].slice(0, 3).map(m => [m[1], plainHTML(m[2])]);
   assert.equal(want.length, 3);
-  assert.deepEqual(bot.farm(ws).lead.map(({ r, v }) => [r.id, `≈${bot.plat(v)}`]), want);
+  const lead = bot.farm(ws, { refine, squad, valueOf: by === 'ducats' ? bot.rewardDucats : bot.rewardPlat }).lead;
+  assert.deepEqual(lead.map(({ r, v }) => [r.id, by === 'ducats' ? `≈${Math.round(v)}d` : `≈${bot.plat(v)}`]), want, `${by} ${squad} ${refine}`);
+  }
 });
 
 test('relic values and set-or-parts advice match the site', async () => {
@@ -74,7 +80,9 @@ test('relic values and set-or-parts advice match the site', async () => {
     } else assert.ok(!/usually/i.test(said), `${it.n}: ${said}`);
     if (it.rewards?.some(r => bot.prices.has(r.m))) {
       relics++;
-      assert.ok(said.includes(`Intact≈${bot.plat(bot.relicValue(mine))}`) && said.includes(`Radiant≈${bot.plat(bot.relicValue(mine, 'chR'))}`), `${it.n}: ${said}`);
+      for (const [k, name] of [[0, 'Intact'], [3, 'Radiant']]) for (const [n, who] of [[1, 'solo'], [4, 'squad of 4']]) {
+        assert.ok(said.includes(`${name} · ${who}≈${bot.plat(bot.relicValue(mine.rewards, bot.rewardPlat, k, n))}`), `${it.n}: ${said}`);
+      }
     }
   }
   assert.ok(sets > 100 && relics > 500, `${sets} sets, ${relics} relics`);

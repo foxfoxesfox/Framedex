@@ -52,7 +52,7 @@ warframe.market refuses requests from Cloudflare (403), both from the Pages buil
 | Command | What it does |
 | --- | --- |
 | `/item`, `/relic`, `/price` | Look something up: how to get it, best sources, daily average price |
-| `/farm` | The best relics to open right now, ranked like the site's Farm now page |
+| `/farm` | The best relics to open right now, ranked like the site's Farm now page, with the same choices: refinement, solo or squad of 4, platinum or ducats |
 | `/baro` | When Baro is here and what he sells |
 | `/lfg` | Posts a squad in #lfg with Join, Leave and Close buttons |
 | `/wish add`, `/wish remove`, `/wish list` | A relic list per person, with a ping when a fissure opens for one of them |

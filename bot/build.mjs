@@ -8,10 +8,9 @@ const data = await read('../public/data/items.json');
 const prices = await read('../public/data/prices.json');
 
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
-// a few source rows name a relic as "Requiem undefined Relic"; they say nothing, so they're left out
-const drops = list => list?.filter(d => !/\bundefined\b/.test(d.l)).map(d => pick(d, ['l', 'id', 'ch', 'chR', 'vaulted']));
+const drops = list => list?.map(d => pick(d, ['l', 'id', 'ch', 'chR', 'vaulted']));
 const items = data.items.map(it => ({
-  ...pick(it, ['id', 'n', 'cat', 't', 'tier', 'img', 'prime', 'vaulted', 'tradable', 'm', 'mr', 'build', 'farm']),
+  ...pick(it, ['id', 'n', 'cat', 't', 'tier', 'img', 'prime', 'vaulted', 'tradable', 'm', 'mr', 'build', 'farm', 'sold']),
   mod: it.mod && pick(it.mod, ['compat', 'rank', 'max']),
   drops: drops(it.drops),
   bpDrops: drops(it.bpDrops),

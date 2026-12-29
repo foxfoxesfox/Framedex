@@ -42,6 +42,8 @@ test('/relic, /farm, /price and /baro answer', async () => {
   assert.match(all(r), /Average value per opening/);
   assert.match(all(r), /Open it now/);
   assert.match(all(await ask(command('farm'))), /Best relics right now/);
+  assert.match(all(await ask(command('farm', [{ name: 'refinement', type: 4, value: 3 }, { name: 'squad', type: 4, value: 4 }, { name: 'value', type: 3, value: 'ducats' }]))), /Average ducats per Radiant opening, taking the best of a squad of 4/);
+  assert.match(all(await ask(command('item', opt('name', 'orokin cell')))), /Any enemy on .* can drop it.*Best places to farm.*Warframe Wiki/);
   const p = await ask(command('price', opt('name', 'rhino prime')));
   assert.equal(p.embeds[0].title, 'Rhino Prime Set');
   assert.match(all(p), /usually/i);
