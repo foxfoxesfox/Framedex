@@ -30,7 +30,7 @@ export const LFG = [
 
 // joining: approved people get the first role, rejected ones the second
 export const MEMBER_ROLE = 'Member'; // opens the clan channels, whatever someone's rank is
-export const GUEST_ROLE = 'Guest';
+export const GUEST_ROLE = 'Guest'; // also the lowest rank, for example for someone who stopped playing
 export const REAPPLY_HOURS = 24; // how long someone rejected waits before applying again
 // shown in #welcome; run /setup after changing them
 export const RULES = [
@@ -50,17 +50,18 @@ export const PING_ROLES = {
   'Steel Path': 'a new Steel Path Omnia fissure',
 };
 // the clan's ranks, named as in the game, highest first. They're titles: only the ones in OFFICER_ROLES can do more.
-// /setup creates the others, in this order
+// /setup creates the others, in this order.
+// `days` is how long someone has to be in the server to get that rank by themselves; ranks without it are given by hand
 export const RANKS = [
   { name: 'Aeon', color: 0xffd23f },
   { name: 'Emanator', color: 0xff3d8b },
   { name: 'Arbiter', color: 0xff9f43 },
-  { name: 'Pathstrider', color: 0xb78cff },
-  { name: 'Navigator', color: 0x2de2e6 },
-  { name: 'Memokeeper', color: 0xf4b6c2 },
-  { name: 'Ranger', color: 0x8be04e },
-  { name: 'Trailblazer', color: 0x4fa3ff },
-  { name: 'Passenger', color: 0x8a849c },
+  { name: 'Pathstrider', color: 0xb78cff, days: 90 },
+  { name: 'Navigator', color: 0x2de2e6, days: 60 },
+  { name: 'Memokeeper', color: 0xf4b6c2, days: 30 },
+  { name: 'Ranger', color: 0x8be04e, days: 14 },
+  { name: 'Trailblazer', color: 0x4fa3ff, days: 0 },
+  { name: GUEST_ROLE, color: 0x8a849c },
 ];
 export const START_RANK = 'Trailblazer'; // what someone gets when they're approved
 // who may decide on applications and use /roles (server admins always can)

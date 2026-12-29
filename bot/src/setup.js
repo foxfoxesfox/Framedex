@@ -1,6 +1,6 @@
 // /setup: creates the channels and roles named in config.js and posts the bot's standing messages.
 // Safe to run again: it only adds what's missing, updates its own messages, and never deletes anything.
-import { CHANNELS, GUEST_ROLE, LFG, MEMBER_ROLE, OFFICER_ROLES, PING_ROLES, RANKS, RULES, SITE } from '../config.js';
+import { CHANNELS, LFG, MEMBER_ROLE, OFFICER_ROLES, PING_ROLES, RANKS, RULES, SITE } from '../config.js';
 import { norm } from './framedex.js';
 import { EPHEMERAL, fit, getApp, getSetup, isAdmin, rest } from './discord.js';
 
@@ -37,7 +37,7 @@ export async function buildServer(i, env) {
 
   // ranks that are only a title. The ones with power are never created here, because a new role of that name would get it
   const titles = RANKS.filter(r => !OFFICER_ROLES.includes(r.name)), newTitles = titles.filter(r => !role(r.name));
-  const missing = [{ name: GUEST_ROLE, mentionable: false }, ...Object.keys(PING_ROLES).map(name => ({ name, mentionable: true })), ...LFG.map(k => ({ name: k.role, mentionable: true }))].filter(r => !role(r.name));
+  const missing = [...Object.keys(PING_ROLES).map(name => ({ name, mentionable: true })), ...LFG.map(k => ({ name: k.role, mentionable: true }))].filter(r => !role(r.name));
   // a brand-new server needs so much that the ranks wait for a second run: the free plan allows 50 requests at a time
   const later = newTitles.length && missing.length > 6;
   if (later) problems.push('That was a lot to create at once. Run `/setup` once more to add the ranks.');
@@ -110,7 +110,7 @@ export async function buildServer(i, env) {
 
   // Discord only lets a bot give out roles below its own
   const mine = roles.find(r => r.tags?.bot_id === app.id);
-  const above = [MEMBER_ROLE, GUEST_ROLE, ...titles.map(r => r.name), ...Object.keys(PING_ROLES), ...LFG.map(k => k.role)].filter(n => mine && role(n)?.position > mine.position);
+  const above = [MEMBER_ROLE, ...titles.map(r => r.name), ...Object.keys(PING_ROLES), ...LFG.map(k => k.role)].filter(n => mine && role(n)?.position > mine.position);
   if (above.length) problems.push(`I can’t give out ${above.join(', ')} yet. In Server Settings → Roles, drag my role above ${above.length === 1 ? 'it' : 'them'}, but keep it below ${OFFICER_ROLES.at(-1)}.`);
 
   return say(fit([

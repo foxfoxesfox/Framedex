@@ -2,7 +2,7 @@
 import { mock } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { LFG, PING_ROLES } from '../config.js';
+import { LFG, PING_ROLES, RANKS } from '../config.js';
 
 export const sample = () => JSON.parse(readFileSync(new URL('world-state.json', import.meta.url), 'utf8'));
 // ten minutes after the sample was taken; it stays the "current" game data as the clock moves
@@ -24,11 +24,11 @@ export class KV {
 export const ID = { guild: '900000000000000001', app: '900000000000000002', officer: '900000000000000101', user: '900000000000000201', other: '900000000000000202', third: '900000000000000203' };
 const ids = (start, names) => Object.fromEntries(names.map((n, k) => [n, String(BigInt(start) + BigInt(k + 1))]));
 export const CH = ids('910000000000000000', ['baro', 'fissures', 'sortie', 'archon-hunt', 'arbitration', 'welcome', 'applications', 'alerts-setup', 'lfg-roles', ...LFG.map(k => k.channel)]);
-export const ROLE = { ...ids('920000000000000000', [...Object.keys(PING_ROLES), 'Aeon', 'Member', 'Guest', 'Trailblazer', ...LFG.map(k => k.role)]), Emanator: ID.officer };
+export const ROLE = { ...ids('920000000000000000', [...Object.keys(PING_ROLES), 'Member', ...RANKS.map(r => r.name), ...LFG.map(k => k.role)]), Emanator: ID.officer };
 
 // what Discord would hold: messages by id, plus a log of every call
 export function world() {
-  const w = { ws: sample(), wsDown: false, invited: true, channels: { ...CH }, parent: null, extra: [], roles: Object.entries(ROLE).map(([name, id]) => ({ id, name, position: 1 })), messages: new Map(), calls: [], replies: [], fail: null, next: 1 };
+  const w = { ws: sample(), wsDown: false, invited: true, channels: { ...CH }, parent: null, extra: [], roles: Object.entries(ROLE).map(([name, id]) => ({ id, name, position: 1 })), messages: new Map(), members: [], calls: [], replies: [], fail: null, next: 1 };
   globalThis.fetch = async (url, init = {}) => {
     const method = init.method || 'GET', body = init.body ? JSON.parse(init.body) : undefined;
     const ok = (data, status = 200) => new Response(status === 204 ? null : JSON.stringify(data), { status });
@@ -65,6 +65,8 @@ export function world() {
       return ok({ id: renamed[1], name: body.name });
     }
     if (path === `/applications/${ID.app}/guilds/${ID.guild}/commands`) { w.commands = body; return ok(body); }
+    if (path === `/guilds/${ID.guild}/members?limit=1000`) return ok(w.members);
+    if (method === 'PATCH' && /\/members\/\d+$/.test(path)) { Object.assign(w.members.find(m => path.endsWith(m.user.id)), body); return ok({}); }
     if (/\/members\/\d+\/roles\/\d+$/.test(path)) return ok(null, 204);
     const m = path.match(/^\/channels\/(\d+)\/messages(?:\/(\d+))?$/);
     if (!m) throw new Error('unexpected call ' + method + ' ' + path);

@@ -3,6 +3,7 @@ import { ARBITRATION_MISSIONS, BARO_LEAVING_HOURS, CHANNELS, SITE, STEEL_PATH_HO
 import { TIERS, arbitrations, baroHere, byId, fisMission, fisWhere, isOpen, link, loadWorld, wsStale } from './framedex.js';
 import { COMMANDS, TIER_COLOR, VIOLET, YELLOW, baroEmbed } from './commands.js';
 import { fit, getApp, getSetup, rest, ts } from './discord.js';
+import { rankUp } from './ranks.js';
 
 const HOUR = 3600_000;
 const SILENT = 1 << 12; // Discord's flag for a badge without a push notification
@@ -10,7 +11,7 @@ const running = x => !!x && new Date(x.activation) <= Date.now() && new Date(x.e
 
 export async function runAlerts(env) {
   const saved = await env.KV.get('state');
-  const state = { board: null, baro: null, leaving: null, sortie: null, archon: null, arbitration: null, commands: null, fissures: null, steelAt: 0, wishAt: {}, temp: [], problems: [], ...JSON.parse(saved || '{}') };
+  const state = { board: null, baro: null, leaving: null, sortie: null, archon: null, arbitration: null, commands: null, fissures: null, ranks: null, steelAt: 0, wishAt: {}, temp: [], problems: [], ...JSON.parse(saved || '{}') };
   const problems = [];
   // each job on its own, so one missing channel or a failed post doesn't hold up the others; it's tried again next time
   const job = async (name, fn) => { try { await fn(); } catch (err) { console.error(name, err); problems.push(`${name}: ${err.message}`); } };
@@ -39,6 +40,7 @@ export async function runAlerts(env) {
       await job('Fissure pings', () => fissurePings(env, ws, state, post));
     }
     await job('Arbitration', () => arbitration(state, setup, post));
+    await job('Ranks', () => rankUp(env, state, setup, post));
     await job('Cleanup', () => cleanup(env, state));
   }
   state.problems = problems;

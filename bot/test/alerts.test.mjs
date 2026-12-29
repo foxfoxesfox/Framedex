@@ -183,6 +183,53 @@ test('before the bot is invited it waits, then sets itself up', async () => {
   assert.match(await (await worker.fetch(new Request('https://bot.test/'), e, {})).text(), /Last check: no problems/);
 });
 
+test('members rank up by days in the server, never down, and nobody else is touched', async () => {
+  const { w, e } = start(), DAY = 24 * HOUR;
+  const person = (id, days, names, more) => ({ user: { id }, joined_at: new Date(NOW - days * DAY).toISOString(), roles: names.map(n => ROLE[n]), ...more });
+  const rank = id => w.members.find(m => m.user.id === id).roles.map(r => Object.keys(ROLE).find(n => ROLE[n] === r)).join();
+  w.members = [
+    person('901', 13, ['Member', 'Trailblazer', 'Baro']), person('902', 14, ['Member', 'Baro', 'Trailblazer']), person('903', 100, ['Member']),
+    person('904', 100, ['Member', 'Guest']), person('905', 100, ['Guest']), person('906', 100, ['Member', 'Arbiter']), person('907', 100, ['Member', 'Emanator']),
+    person('908', 20, ['Member', 'Navigator']), person('909', 100, []), person('910', 100, ['Member'], { user: { id: '910', bot: true } }),
+  ];
+  const before = Object.fromEntries(w.members.map(m => [m.user.id, rank(m.user.id)]));
+  const s = await run(e, NOW);
+  assert.deepEqual(s.problems, []);
+  assert.equal(rank('902'), 'Member,Baro,Ranger', 'the old rank goes, other roles stay');
+  assert.equal(rank('903'), 'Member,Pathstrider', 'straight to the rank that fits');
+  for (const id of ['901', '904', '905', '906', '907', '908', '909', '910']) assert.equal(rank(id), before[id], id);
+  const [note] = w.posts('applications');
+  assert.match(note.content, /<@902> is now \*\*Ranger\*\* \(14 days in the server\)\n<@903> is now \*\*Pathstrider\*\*[\s\S]*Warframe/);
+  assert.deepEqual([note.flags, note.allowed_mentions.users], [4096, []], 'nobody is pinged');
+
+  const lists = () => w.calls.filter(c => c.path.includes('/members?')).length;
+  assert.equal(lists(), 1);
+  await run(e);
+  assert.equal(lists(), 1, 'once a day');
+  await run(e, NOW + DAY);
+  assert.equal(rank('901'), 'Member,Baro,Ranger');
+  assert.equal(w.posts('applications').length, 2);
+});
+
+test('many rank-ups are spread out, and a missing permission is explained', async () => {
+  const { w, e } = start();
+  w.members = Array.from({ length: 12 }, (_, n) => ({ user: { id: String(8000 + n) }, joined_at: new Date(NOW - 20 * 24 * HOUR).toISOString(), roles: [ROLE.Member, ROLE.Trailblazer] }));
+  w.fail = (method, path) => (path.includes('/members?') ? 403 : 0);
+  let s = await run(e, NOW);
+  assert.match(s.problems.join(), /Server Members Intent/);
+  assert.equal(w.posts('sortie').length, 1, 'alerts go on');
+  w.fail = null;
+  const ranked = () => w.members.filter(m => m.roles.includes(ROLE.Ranger)).length;
+  for (const n of [5, 10, 12]) { s = await run(e); assert.equal(ranked(), n); }
+  assert.deepEqual(s.problems, []);
+  // someone it isn't allowed to change doesn't hold up the others
+  w.members.push(...['8100', '8101'].map(id => ({ user: { id }, joined_at: new Date(NOW - 20 * 24 * HOUR).toISOString(), roles: [ROLE.Member] })));
+  w.fail = (method, path) => (path.endsWith('/members/8100') ? 403 : 0);
+  s = await run(e, NOW + 24 * HOUR);
+  assert.match(s.problems.join(), /Ranks: .*403/);
+  assert.ok(w.members.at(-1).roles.includes(ROLE.Ranger));
+});
+
 test('a busy day stays inside Cloudflare’s free plan', async () => {
   const { w, kv, e } = start();
   for (let u = 0; u < 60; u++) for (const r of ['axi-a21-relic', 'lith-g1-relic']) await kv.put(`wish:${10n ** 17n + BigInt(u)}:${r}`, '1');

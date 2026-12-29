@@ -237,7 +237,7 @@ test('/setup builds what’s missing from the server as it is today, and running
   // the second run adds the ranks: titles only, in order, right under the bot's own role
   Object.assign(mine, { position: 60 });
   w.roles.find(x => x.name === 'Emanator').position = 90;
-  assert.match((await run()).content, /@Arbiter.*@Passenger/);
+  assert.match((await run()).content, /@Arbiter.*@Guest/);
   const by = name => w.roles.find(x => x.name === name), titles = RANKS.slice(2);
   for (const { name, color } of titles) assert.deepEqual([by(name).permissions, by(name).color, by(name).hoist, by(name).mentionable], ['0', color, true, false]);
   const sorted = w.roles.filter(x => x.position < 60).sort((a, b) => b.position - a.position).map(x => x.name);

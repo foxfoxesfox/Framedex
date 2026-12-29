@@ -73,7 +73,9 @@ Alerts are silent by default. People who want a ping press that alert's button i
 
 **Joining.** Newcomers see only #welcome and #announcements. They read the rules, press **Apply to join** and give their Warframe name. The application lands in #applications, where an Aeon or Emanator clicks **Approve** (gives Member and Trailblazer) or **Reject** (gives Guest).
 
-**Ranks.** The roles match the clan's ranks in the game: Aeon, Emanator, Arbiter, Pathstrider, Navigator, Memokeeper, Ranger, Trailblazer and Passenger. Only Aeon and Emanator can do more; the rest are coloured titles. Member is what opens the clan channels, so it stays on whatever someone's rank is. The names and colours are in `bot/config.js`.
+**Ranks.** The roles match the clan's ranks in the game: Aeon, Emanator, Arbiter, Pathstrider, Navigator, Memokeeper, Ranger, Trailblazer and Guest. Only Aeon and Emanator can do more; the rest are coloured titles. Member is what opens the clan channels, so it stays on whatever someone's rank is.
+
+Once a day the bot promotes members by how long they've been in the server: Ranger after 14 days, Memokeeper after 30, Navigator after 60 and Pathstrider after 90. It says so in #applications, because the rank in Warframe has to be changed by hand. It never moves anyone down, and never changes Guests, Arbiters, Emanators or Aeons. To pause someone, give them Guest. The names, colours and days are in `bot/config.js`.
 
 Channel names, role names, squad types, the rules and how often it pings are in `bot/config.js`.
 
@@ -85,7 +87,7 @@ You need one secret, the bot token. Treat it like a password: it goes from Disco
 
 1. Open <https://discord.com/developers/applications> and click **New Application**. Name it (for example Framedex) and create it.
 2. Open **Installation** on the left. Set **Install Link** to **None** and save.
-3. Open **Bot**. Turn **Public Bot** off and save, so only you can add it to servers. Leave the three "Privileged Gateway Intents" off: it doesn't need them.
+3. Open **Bot**. Turn **Public Bot** off and save, so only you can add it to servers. Under "Privileged Gateway Intents", turn on only **Server Members Intent**, which lets it see when people joined.
 4. Still on **Bot**, click **Reset Token**, then **Copy**. Discord shows it only once. Keep this tab open.
 
 **2. Create the Worker in Cloudflare**
