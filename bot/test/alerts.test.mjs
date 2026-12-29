@@ -31,7 +31,11 @@ test('the first run posts what’s current, registers the commands, and running 
   assert.deepEqual(s.problems, []);
   assert.equal(w.commands.length, COMMANDS.length);
   assert.equal(posted(w, 'fissures').length, 1, 'just the board, no pings for fissures that were already open');
-  assert.match(w.posts('sortie-archon').map(m => m.embeds?.[0].title || m.content).join('|'), /Sortie: General Sargas Ruk\|Archon Hunt: Archon Nira\|<@&\d+> \*\*Defense\*\* · Casta/);
+  const only = name => { const list = w.posts(name); assert.equal(list.length, 1, `one post in #${name}`); return list[0].embeds?.[0].title || list[0].content; };
+  assert.equal(only('sortie'), 'Sortie: General Sargas Ruk');
+  assert.equal(only('archon-hunt'), 'Archon Hunt: Archon Nira');
+  assert.match(only('arbitration'), /<@&\d+> \*\*Defense\*\* · Casta/);
+  assert.ok([...w.messages.values()].every(m => m.flags === 4096), 'every alert is silent');
   assert.equal(posted(w, 'baro').length, 0, 'Baro isn’t here');
   const calls = w.calls.length, writes = kv.writes;
   await run(e, clock + 1000);
@@ -80,7 +84,7 @@ test('Baro: arrival with stock and a ping, one reminder, no repeats', async () =
 test('sortie and archon post again only after they reset', async () => {
   const { w, e } = start();
   await run(e);
-  const count = () => posted(w, 'sortie-archon').filter(c => c.body.embeds).length;
+  const count = () => posted(w, 'sortie').length + posted(w, 'archon-hunt').length;
   assert.equal(count(), 2);
   const old = Date.parse(w.ws.sortie.expiry);
   await run(e, old + MIN);
@@ -93,7 +97,7 @@ test('sortie and archon post again only after they reset', async () => {
 test('Arbitration pings once an hour and clears the last one', async () => {
   const { w, e } = start();
   await run(e); await run(e, clock + 1000);
-  const arb = () => w.posts('sortie-archon').filter(m => m.content?.includes(ROLE.Arbitration));
+  const arb = () => w.posts('arbitration').filter(m => m.content?.includes(ROLE.Arbitration));
   assert.equal(arb().length, 1);
   await run(e, (hour + 3600) * 1000 + MIN);
   assert.equal(arb().length, 1);
@@ -112,6 +116,7 @@ test('new Steel Path fissures ping at most every few hours, wishlists once per p
   await run(e); await run(e);
   assert.equal(pings(ID.user).length, 1);
   assert.match(pings(ID.user)[0].body.embeds[0].description, /Axi A21/);
+  assert.equal(pings(ID.user)[0].body.flags, undefined, 'people asked for this one, so it makes a sound');
   assert.equal(pings(ID.other).length, 0, 'an Axi fissure is no use for a Lith relic, nor is a Void Storm');
   assert.deepEqual(pings(ID.user)[0].body.allowed_mentions, { parse: [], roles: [], users: [ID.user] });
 
@@ -129,15 +134,20 @@ test('new Steel Path fissures ping at most every few hours, wishlists once per p
 
 test('a missing channel or a down service is reported, and the rest still works', async () => {
   const { w, kv, e } = start();
-  delete w.channels['sortie-archon'];
+  delete w.channels.sortie;
   let s = await run(e);
-  assert.ok(s.problems.some(p => p.includes('#sortie-archon not found')));
+  assert.ok(s.problems.some(p => p.includes('#sortie not found')));
   assert.equal(w.posts('fissures').length, 1);
-  assert.match(await (await worker.fetch(new Request('https://bot.test/'), e, {})).text(), /Not found by name: #sortie-archon/);
+  assert.match(await (await worker.fetch(new Request('https://bot.test/'), e, {})).text(), /Not found by name: #sortie\n/);
   w.channels = { ...CH };
   s = await run(e);
   assert.deepEqual(s.problems, []);
-  assert.equal(w.posts('sortie-archon').length, 3);
+  assert.equal(w.posts('sortie').length, 1);
+  // moved to another channel: posted there straight away, once
+  w.channels['archon-hunt'] = '919999999999999999';
+  await kv.delete('setup');
+  await run(e); await run(e);
+  assert.equal(w.posts('archon-hunt').length, 1);
   w.wsDown = true;
   s = await run(e);
   assert.match(s.problems.join(), /Game data/);

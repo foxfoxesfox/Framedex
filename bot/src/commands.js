@@ -1,11 +1,13 @@
 // Slash commands, their autocomplete, and the buttons under the bot's messages.
-import { CHANNELS, OFFICER_ROLES, PING_ROLES, SITE, WISH_HOURS, WISH_MAX } from '../config.js';
+import { LFG, PING_ROLES, SITE, WISH_HOURS, WISH_MAX } from '../config.js';
 import {
   REFINES, baroHere, byId, farm, farmRoute, findByName, fisMission, fisWhere, fmt, howToGet, isFounders, isOwnBlueprint, itemURL, link, liveSources, loadWorld,
   norm, openCount, openFissures, openFor, partOf, plat, priceDay, pricedBySlug, prices, rankedRelics, relicTier, relicValue, rewardDucats, rewardPlat, rewardRarity, search, searchPriced, setVsParts,
   sortDrops, status, topReward, wsStale,
 } from './framedex.js';
-import { EPHEMERAL, escMd, fit, getSetup, rest, ts } from './discord.js';
+import { EPHEMERAL, escMd, fit, getSetup, isOfficer, rest, ts } from './discord.js';
+import { applyClick, decide, formSent } from './members.js';
+import { buildServer } from './setup.js';
 
 const IMG = 'https://cdn.warframestat.us/img/';
 const COLOR = { warframe: 0xff3d8b, primary: 0xffd23f, secondary: 0xff9f43, melee: 0x2de2e6, archwing: 0xb78cff, companion: 0x8be04e, mod: 0x2de2e6, arcane: 0xb78cff, relic: 0xffd23f, resource: 0xc9c0ea };
@@ -24,13 +26,18 @@ export const COMMANDS = [
   ] },
   { name: 'price', description: 'Daily average price of a Prime set or part', options: [text('name', 'For example: Rhino Prime Chassis', { autocomplete: true })] },
   { name: 'baro', description: 'When Baro Ki’Teer is here, and what he’s selling' },
-  { name: 'lfg', description: 'Look for a squad', options: [text('mission', 'What you want to run', { max_length: 100 }), { type: INT, name: 'slots', description: 'How many people you need (3 if left out)', min_value: 1, max_value: 3 }] },
+  { name: 'lfg', description: 'Look for a squad', options: [
+    text('type', 'What kind of run, so it pings the right people', { choices: LFG.map(k => ({ name: k.name, value: k.name })) }),
+    text('mission', 'What you want to run', { max_length: 100 }),
+    { type: INT, name: 'slots', description: 'How many people you need (3 if left out)', min_value: 1, max_value: 3 },
+  ] },
   { name: 'wish', description: 'Get pinged when a fissure opens for a relic you want to open', options: [
     { type: SUB, name: 'add', description: 'Add a relic to your list', options: [text('relic', 'For example: Axi A21', { autocomplete: true })] },
     { type: SUB, name: 'remove', description: 'Take a relic off your list', options: [text('relic', 'A relic on your list', { autocomplete: true })] },
     { type: SUB, name: 'list', description: 'Show your list' },
   ] },
-  { name: 'roles', description: 'Officers: post the buttons people use to pick their pings' },
+  { name: 'roles', description: 'Officers: post the buttons people use to pick their alert pings' },
+  { name: 'setup', description: 'Admins: create the bot’s channels and roles, and post its messages', default_member_permissions: '8' },
 ].map(c => ({ type: 1, ...c }));
 
 // a private text reply; <> around its links stops Discord adding previews
@@ -195,9 +202,9 @@ function squad(title, ids, size) {
     components: row(button(`lfg:join:${key}`, 'Join', 1, full), button(`lfg:leave:${key}`, 'Leave'), button(`lfg:close:${key}`, 'Close', 4)),
   };
 }
-async function lfg({ mission, slots = 3 }, user, env) {
-  const setup = await getSetup(env), ch = setup.channels.lfg, role = setup.roles.LFG;
-  if (!ch) return whisper(`I can’t find #${CHANNELS.lfg}. An Officer can check the channel name.`);
+async function lfg({ type, mission, slots = 3 }, user, env) {
+  const setup = await getSetup(env), kind = LFG.find(k => k.name === type), ch = setup.channels[kind?.role], role = setup.roles[kind?.role];
+  if (!ch) return whisper(`I can’t find ${kind ? `#${kind.channel}` : 'that kind of run'}. An admin can fix that with \`/setup\`.`);
   await rest(env, 'POST', `/channels/${ch}/messages`, {
     content: role ? `<@&${role}>` : undefined, allowed_mentions: { parse: [], roles: role ? [role] : [] }, ...squad(escMd(mission.trim()).slice(0, 250), [user], slots + 1),
   });
@@ -223,8 +230,7 @@ function lfgClick(action, host, size, user, message) {
 // ---------- ping roles ----------
 async function rolesPanel(member, env) {
   const { roles } = await getSetup(env);
-  const officer = OFFICER_ROLES.some(n => roles[n] && member.roles.includes(roles[n])) || (BigInt(member.permissions || 0) & 8n);
-  if (!officer) return whisper('Only Officers can post the role buttons.');
+  if (!isOfficer(member, roles)) return whisper('Only Officers can post the role buttons.');
   const names = Object.keys(PING_ROLES);
   return {
     embeds: [{ title: 'Pick your pings', color: 0xff3d8b, description: `${names.map(n => `**${n}** · ${PING_ROLES[n]}`).join('\n')}\n\nPress a button to turn a ping on, and again to turn it off.` }],
@@ -232,7 +238,8 @@ async function rolesPanel(member, env) {
   };
 }
 async function roleClick(name, i, env) {
-  const { roles, guild } = await getSetup(env), id = Object.hasOwn(PING_ROLES, name) && roles[name];
+  const { roles, channels, guild } = await getSetup(env), squad = LFG.find(k => k.role === name);
+  const id = (squad || Object.hasOwn(PING_ROLES, name)) && roles[name];
   if (!id) return whisper(`I can’t find the ${escMd(name)} role. Let an Officer know.`);
   const has = i.member.roles.includes(id);
   try {
@@ -241,6 +248,7 @@ async function roleClick(name, i, env) {
     if (err.status === 403) return whisper('I’m not allowed to change that role. An Officer needs to drag my role above the ping roles in Server Settings → Roles.');
     throw err;
   }
+  if (squad) return whisper(has ? `${squad.name} is off, and its channel is hidden again.` : `${squad.name} is on.${channels[name] ? ` You can now see <#${channels[name]}>.` : ''}`);
   return whisper(has ? `${name} pings are off.` : `${name} pings are on.`);
 }
 
@@ -282,11 +290,14 @@ const farmFirst = () => rankedRelics().slice(0, 25).map(x => x.r);
 
 // ---------- dispatch ----------
 // `later` answers "thinking…" at once and fills in the reply, for anything that waits on another server (Discord allows 3 seconds)
-export function route(i, env) {
+export async function route(i, env) {
+  if (i.type === 5) return { later: () => formSent(i, env), ephemeral: true }; // the only form is the application
   if (i.type === 3) {
     const [kind, a, b, c] = i.data.custom_id.split(':');
     if (kind === 'role') return { later: () => roleClick(a, i, env), ephemeral: true };
     if (kind === 'lfg') return { now: lfgClick(a, b, Number(c), i.member.user.id, i.message) };
+    if (kind === 'join' && a === 'apply') return { now: applyClick(i, env) };
+    if (kind === 'join' && (a === 'yes' || a === 'no')) return decide(a === 'yes', b, i, env);
     return { now: { type: 4, data: whisper('That button no longer works.') } };
   }
   const { name, options = [] } = i.data, args = Object.fromEntries(options.map(o => [o.name, o.value])), user = i.member.user.id;
@@ -301,6 +312,7 @@ export function route(i, env) {
     case 'lfg': return { later: () => lfg(args, user, env), ephemeral: true };
     case 'wish': return { later: () => wish(options[0].name, options[0].options?.[0]?.value, user, env), ephemeral: true };
     case 'roles': return now(rolesPanel(i.member, env));
+    case 'setup': return { later: () => buildServer(i, env), ephemeral: true };
     default: return { now: { type: 4, data: whisper('I don’t know that command. Try again in a few minutes.') } };
   }
 }

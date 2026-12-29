@@ -1,6 +1,6 @@
 // Talking to Discord: checking that requests really come from it, calling its REST API,
 // and finding the server, channels and roles by name.
-import { CHANNELS, GUILD, OFFICER_ROLES, PING_ROLES } from '../config.js';
+import { CHANNELS, GUEST_ROLE, GUILD, LFG, MEMBER_ROLE, OFFICER_ROLES, PING_ROLES } from '../config.js';
 import { norm } from './framedex.js';
 
 const API = 'https://discord.com/api/v10';
@@ -44,10 +44,10 @@ export async function getApp(env) {
 }
 
 // ids of the server, channels and roles named in config.js. Looked up again every hour,
-// or on every scheduled run while something is still missing
-export async function getSetup(env, refresh = false) {
+// on every scheduled run while something is still missing, or straight away with `force`
+export async function getSetup(env, refresh = false, force = false) {
   const saved = await env.KV.get('setup', 'json');
-  if (saved && (!refresh || (!saved.missing.length && Date.now() - saved.at < 3600_000))) return saved;
+  if (saved && !force && (!refresh || (!saved.missing.length && Date.now() - saved.at < 3600_000))) return saved;
 
   const guilds = await rest(env, 'GET', '/users/@me/guilds');
   const guild = guilds.find(g => norm(g.name) === norm(GUILD)) || (guilds.length === 1 ? guilds[0] : null);
@@ -55,11 +55,11 @@ export async function getSetup(env, refresh = false) {
   if (!guild) setup.missing.push(`the ${GUILD} server (invite the bot)`);
   else {
     const [channels, roles] = await Promise.all([rest(env, 'GET', `/guilds/${guild.id}/channels`), rest(env, 'GET', `/guilds/${guild.id}/roles`)]);
-    for (const [k, name] of Object.entries(CHANNELS)) {
+    for (const [k, name] of [...Object.entries(CHANNELS), ...LFG.map(k => [k.role, k.channel])]) {
       const c = channels.find(c => (c.type === 0 || c.type === 5) && norm(c.name) === norm(name));
       if (c) setup.channels[k] = c.id; else setup.missing.push(`#${name}`);
     }
-    for (const name of [...Object.keys(PING_ROLES), ...OFFICER_ROLES]) {
+    for (const name of [MEMBER_ROLE, GUEST_ROLE, ...Object.keys(PING_ROLES), ...LFG.map(k => k.role), ...OFFICER_ROLES]) {
       const r = roles.find(r => norm(r.name) === norm(name));
       if (r) setup.roles[name] = r.id; else setup.missing.push(`@${name}`);
     }
@@ -69,6 +69,9 @@ export async function getSetup(env, refresh = false) {
   if (!saved || same(saved) !== same(setup) || !setup.missing.length) await env.KV.put('setup', JSON.stringify(setup));
   return setup;
 }
+
+export const isAdmin = member => !!(BigInt(member.permissions || 0) & 8n);
+export const isOfficer = (member, roles) => isAdmin(member) || OFFICER_ROLES.some(n => roles[n] && member.roles.includes(roles[n]));
 
 export const EPHEMERAL = 64; // only the person who asked sees the reply
 export const ts = (at, style = 'R') => `<t:${Math.floor(new Date(at) / 1000)}:${style}>`;

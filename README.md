@@ -54,17 +54,26 @@ warframe.market refuses requests from Cloudflare (403), both from the Pages buil
 | `/item`, `/relic`, `/price` | Look something up: how to get it, best sources, daily average price |
 | `/farm` | The best relics to open right now, ranked like the site's Farm now page, with the same choices: refinement, solo or squad of 4, platinum or ducats |
 | `/baro` | When Baro is here and what he sells |
-| `/lfg` | Posts a squad in #lfg with Join, Leave and Close buttons |
+| `/lfg` | Posts a squad in the channel for that kind of run, with Join, Leave and Close buttons, and pings its role |
 | `/wish add`, `/wish remove`, `/wish list` | A relic list per person, with a ping when a fissure opens for one of them |
-| `/roles` | Officers only: posts the buttons people press to pick their pings |
+| `/roles` | Officers only: posts the buttons people press to pick their alert pings |
+| `/setup` | Admins only: creates the bot's channels and roles and posts its messages. Safe to run again |
 
-Every 5 minutes it also checks the game and posts what's new:
+Every 5 minutes it also checks the game and posts what's new, one channel per alert:
 
-- **#baro**: his arrival with his stock (pings @Baro), and a reminder 4 hours before he leaves
-- **#fissures**: one board of open fissures, edited in place, plus a @Steel Path ping for new Steel Path Omnia fissures (at most every 3 hours)
-- **#sortie-archon**: the daily sortie, the weekly Archon Hunt and the current Arbitration (pings @Arbitration every hour; the old one is deleted)
+- **#baro**: his arrival with his stock (mentions @Baro), and a reminder 4 hours before he leaves
+- **#fissures**: one board of open fissures, edited in place, plus a @Steel Path mention for new Steel Path Omnia fissures (at most every 3 hours)
+- **#sortie**: the daily sortie
+- **#archon-hunt**: the weekly Archon Hunt
+- **#arbitration**: the current Arbitration (mentions @Arbitration every hour; the old one is deleted)
 
-Channel names, role names and how often it pings are in `bot/config.js`.
+Alerts are silent: they leave a badge but send no push notification, and only people who picked that role are mentioned. Wishlist pings do make a sound.
+
+**Squads.** People press buttons in #lfg-roles to pick what they like to run. Each one gives them a role, which opens its hidden channel, such as #lfg-relics. Pressing it again hides the channel.
+
+**Joining.** Newcomers see only #welcome and #announcements. They read the rules, press **Apply to join** and give their Warframe name. The application lands in #applications, where an Officer clicks **Approve** (gives Member) or **Reject** (gives Guest).
+
+Channel names, role names, squad types, the rules and how often it pings are in `bot/config.js`.
 
 ### Set it up
 
@@ -99,22 +108,23 @@ You need one secret, the bot token. Treat it like a password: it goes from Disco
 
 **5. Let it into the private channels**
 
-1. In Discord, right-click the **Clan** category → **Edit Category** → **Permissions** → add the bot's role, and allow **View Channel**, **Send Messages** and **Embed Links**. Do the same for **Alerts**.
-2. In **Server Settings** → **Roles**, drag the bot's role above Baro, Steel Path, Arbitration and LFG. Discord only lets a bot give out roles below its own.
+1. In Discord, right-click the **Alerts** category → **Edit Category** → **Permissions** → add the bot's role, and allow **View Channel**, **Send Messages** and **Embed Links**.
+2. In **Server Settings** → **Roles**, drag the bot's role to just below Officer. Discord only lets a bot give out roles below its own.
+3. In the same place, open the bot's role and turn on **Manage Channels**. It needs that only for `/setup`, so you can turn it off again afterwards.
 
 **6. Connect the commands**
 
 1. Copy the Worker's `workers.dev` address.
 2. In the Discord Developer Portal, open your application → **General Information**, paste it into **Interactions Endpoint URL** and save. Discord tests it on the spot, so if it saves, it works.
 
-The bot registers its own slash commands, so there's nothing to run for that. Try `/farm` in #bot-commands, then use `/roles` once in a channel everyone can see.
+The bot registers its own slash commands, so there's nothing to run for that. Run `/setup` once: it creates the squad, alert and application channels and their roles, and lists anything left to do. Then use `/roles` once in a channel members can see.
 
 ### If something's off
 
 Open the Worker's `workers.dev` address. It lists what's missing.
 
 - **"Missing Access" or "Missing Permissions"**: repeat step 5.
-- **"Not found by name"**: a channel or role was renamed. Change it in `bot/config.js`, or rename it back.
+- **"Not found by name"**: a channel or role is missing (run `/setup`), hidden from the bot (step 5), or was renamed. Change it in `bot/config.js`, or rename it back.
 - **"401"**: the token is wrong or was reset. Add the new one as in step 3.
 - **The build says it needs a workers.dev subdomain**: open **Workers & Pages** once, pick a subdomain, then retry the build.
 
@@ -126,7 +136,7 @@ It's built for Cloudflare's free plan, which stops at its limits instead of char
 
 - Every push redeploys the bot, and the daily price update is a push, so its prices and items stay as fresh as the site's.
 - warframestat.us doesn't report the current Arbitration any more. The bot uses the fixed schedule from [browse.wf](https://browse.wf), packed in on each deploy for 60 days ahead.
-- It can't log deleted messages or greet new members. That needs a program connected to Discord around the clock, which a Worker isn't.
+- It can't log deleted messages or react when someone joins; newcomers start by pressing the button in #welcome. That needs a program connected to Discord around the clock, which a Worker isn't.
 - To test changes: `cd bot`, `npm install`, `npm test`. The tests also check that the bot still says the same as the site, so they fail if the two drift apart.
 ## Files
 
@@ -138,7 +148,7 @@ It's built for Cloudflare's free plan, which stops at its limits instead of char
 - `functions/api/price/[slug].js`: current warframe.market orders for one item, cached 3 minutes
 - `lib/edge-cache.js`: shared edge-cache helper for the functions (kept outside `functions/` so it isn't a route)
 - `scripts/dev.mjs`: local server that also runs the functions
-- `bot/`: the Discord bot. `src/index.js` receives commands, `src/commands.js` answers them, `src/alerts.js` posts the alerts, `src/framedex.js` is the site's lookup logic, and `build.mjs` packs the data in
+- `bot/`: the Discord bot. `src/index.js` receives commands, `src/commands.js` answers them, `src/members.js` handles applications, `src/setup.js` builds the channels and roles, `src/alerts.js` posts the alerts, `src/framedex.js` is the site's lookup logic, and `build.mjs` packs the data in
 
 Prices marked "≈" come from warframe.market's daily summary data and are estimates; "cheapest seller online" is live.
 

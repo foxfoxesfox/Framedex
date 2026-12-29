@@ -1,10 +1,11 @@
 // The scheduled job: every 5 minutes it compares the game with what was already posted, and posts what's new.
-import { ARBITRATION_MISSIONS, BARO_LEAVING_HOURS, CHANNELS, SITE, STEEL_PATH_HOURS, STEEL_PATH_TIERS, WISH_HOURS } from '../config.js';
+import { ARBITRATION_MISSIONS, BARO_LEAVING_HOURS, CHANNELS, SILENT_ALERTS, SITE, STEEL_PATH_HOURS, STEEL_PATH_TIERS, WISH_HOURS } from '../config.js';
 import { TIERS, arbitrations, baroHere, byId, fisMission, fisWhere, isOpen, link, loadWorld, wsStale } from './framedex.js';
 import { COMMANDS, TIER_COLOR, VIOLET, YELLOW, baroEmbed } from './commands.js';
 import { fit, getApp, getSetup, rest, ts } from './discord.js';
 
 const HOUR = 3600_000;
+const SILENT = 1 << 12; // Discord's flag for a badge without a push notification
 const running = x => !!x && new Date(x.activation) <= Date.now() && new Date(x.expiry) > Date.now();
 
 export async function runAlerts(env) {
@@ -19,12 +20,12 @@ export async function runAlerts(env) {
   if (setup?.guild) {
     await job('Commands', () => registerCommands(env, setup, state));
     await job('Game data', async () => { ws = await loadWorld(true); });
-    const post = async (channel, { ping, users = [], until, ...body }) => {
+    const post = async (channel, { ping, users = [], until, loud, ...body }) => {
       const id = setup.channels[channel], role = ping && setup.roles[ping];
       if (!id) throw new Error(`#${CHANNELS[channel]} not found`);
       const mentions = [role && `<@&${role}>`, ...users.map(u => `<@${u}>`)].filter(Boolean).join(' ');
       const content = [mentions, body.content].filter(Boolean).join(' ') || undefined;
-      const msg = await rest(env, 'POST', `/channels/${id}/messages`, { ...body, content, allowed_mentions: { parse: [], roles: role ? [role] : [], users } });
+      const msg = await rest(env, 'POST', `/channels/${id}/messages`, { ...body, content, flags: SILENT_ALERTS && !loud ? SILENT : undefined, allowed_mentions: { parse: [], roles: role ? [role] : [], users } });
       // short-lived messages (a fissure, an Arbitration) are deleted once they're over, so channels stay readable
       if (until) state.temp.push({ channel: id, id: msg.id, until: +new Date(until) });
       return msg;
@@ -32,11 +33,11 @@ export async function runAlerts(env) {
     if (ws) {
       await job('Baro', () => baro(ws, state, post));
       await job('Sortie', () => sortie(ws, state, post));
-      await job('Archon Hunt', () => archon(ws, state, post));
+      await job('Archon Hunt', () => archon(ws, state, setup, post));
       await job('Fissure board', () => board(env, ws, state, setup, post));
       await job('Fissure pings', () => fissurePings(env, ws, state, post));
     }
-    await job('Arbitration', () => arbitration(state, post));
+    await job('Arbitration', () => arbitration(state, setup, post));
     await job('Cleanup', () => cleanup(env, state));
   }
   state.problems = problems;
@@ -72,32 +73,33 @@ async function baro(ws, state, post) {
 async function sortie(ws, state, post) {
   const s = ws.sortie;
   if (!running(s) || !s.variants?.length || state.sortie === s.activation) return;
-  await post('missions', { embeds: [{
+  await post('sortie', { embeds: [{
     title: `Sortie: ${s.boss}`, url: `${SITE}/#/live`, color: YELLOW,
     description: [...s.variants.map((v, i) => `${i + 1}. **${v.missionType}** · ${v.node}\n${v.modifier}`), `Ends ${ts(s.expiry)}`].join('\n'),
   }] });
   state.sortie = s.activation;
 }
 
-async function archon(ws, state, post) {
-  const a = ws.archonHunt;
-  if (!running(a) || !a.missions?.length || state.archon === a.activation) return;
-  await post('missions', { embeds: [{
+// this one and the Arbitration remember their channel too, so after moving to a new channel they post there straight away
+async function archon(ws, state, setup, post) {
+  const a = ws.archonHunt, key = `${a?.activation}|${setup.channels.archon}`;
+  if (!running(a) || !a.missions?.length || state.archon === key) return;
+  await post('archon', { embeds: [{
     title: `Archon Hunt${a.boss ? `: ${a.boss}` : ''}`, url: `${SITE}/#/live`, color: 0xff3d8b,
     description: [...a.missions.map((m, i) => `${i + 1}. **${m.type}** · ${m.node}`), `Ends ${ts(a.expiry)}`].join('\n'),
   }] });
-  state.archon = a.activation;
+  state.archon = key;
 }
 
 // the Arbitration comes from the schedule packed in at build time (see build.mjs)
-async function arbitration(state, post) {
-  const at = Math.floor(Date.now() / HOUR) * 3600, now = arbitrations[at];
-  if (!now || state.arbitration === at) return;
+async function arbitration(state, setup, post) {
+  const at = Math.floor(Date.now() / HOUR) * 3600, now = arbitrations[at], key = `${at}|${setup.channels.arbitration}`;
+  if (!now || state.arbitration === key) return;
   const [node, type, enemy] = now, ends = (at + 3600) * 1000;
   if (!ARBITRATION_MISSIONS || ARBITRATION_MISSIONS.includes(type)) {
-    await post('missions', { ping: 'Arbitration', content: `**${type}** · ${node} · ${enemy}, ends ${ts(ends)}`, until: ends });
+    await post('arbitration', { ping: 'Arbitration', content: `**${type}** · ${node} · ${enemy}, ends ${ts(ends)}`, until: ends });
   }
-  state.arbitration = at;
+  state.arbitration = key;
 }
 
 // ---------- fissures ----------
@@ -166,7 +168,7 @@ async function fissurePings(env, ws, state, post) {
   const useful = fresh.filter(f => f.tier === 'Omnia' || users.some(u => wants.get(u).some(r => r.tier === f.tier)));
   for (const u of users) state.wishAt[u] = now;
   await post('fissures', {
-    users, content: 'a fissure opened for a relic on your list', until: last(useful),
+    users, loud: true, content: 'a fissure opened for a relic on your list', until: last(useful),
     embeds: [{ color: VIOLET, description: `${fit(useful.map(line), 1800)}\n\n${fit(users.map(u => `<@${u}> ${fit(wants.get(u).map(r => link(r.id, r.n.replace(/ Relic$/, ''))), 300, ', ')}`), 2000)}` }],
   });
 }

@@ -1,0 +1,110 @@
+// /setup: creates the channels and roles named in config.js and posts the bot's standing messages.
+// Safe to run again: it only adds what's missing, updates its own messages, and never deletes anything.
+import { CHANNELS, GUEST_ROLE, LFG, MEMBER_ROLE, OFFICER_ROLES, PING_ROLES, RULES, SITE } from '../config.js';
+import { norm } from './framedex.js';
+import { EPHEMERAL, fit, getApp, getSetup, isAdmin, rest } from './discord.js';
+
+const VIEW = 1 << 10, SEND = 1 << 11, EMBED = 1 << 14, MANAGE_CHANNELS = 1n << 4n;
+const say = content => ({ content, flags: EPHEMERAL });
+const button = (custom_id, label, style = 2) => ({ type: 2, custom_id, label, style });
+// Discord allows five buttons in a row
+const rows = list => Array.from({ length: Math.ceil(list.length / 5) }, (_, n) => ({ type: 1, components: list.slice(n * 5, n * 5 + 5) }));
+
+export const lfgPanel = () => ({
+  embeds: [{ title: 'Find a squad', color: 0xb78cff, description: `Pick what you like to run. Each one opens its own channel and pings you when someone needs a squad.\n\n${LFG.map(k => `**${k.name}** · ${k.what}`).join('\n')}\n\nPress a button again to turn it off and hide the channel. To look for people yourself, use \`/lfg\`.` }],
+  components: rows(LFG.map(k => button(`role:${k.role}`, k.name))),
+});
+export const joinPanel = () => ({
+  embeds: [{ title: 'Welcome to Planarcadia', color: 0xff3d8b, description: `Insert coin, Tenno.\n\n**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\n**Framedex**\nOur fan-made Warframe wiki and helper: ${SITE}\n\n**Joining**\nPress the button and tell us your Warframe name. An Officer looks at every application, and the clan channels open once you’re approved.` }],
+  components: rows([button('join:apply', 'Apply to join', 3)]),
+});
+
+export async function buildServer(i, env) {
+  if (!isAdmin(i.member)) return say('Only server admins can run this.');
+  if (i.app_permissions && !(BigInt(i.app_permissions) & (MANAGE_CHANNELS | 8n))) {
+    return say('I need one more permission to create channels. In Server Settings → Roles, open my role, turn on **Manage Channels** and save. Then run `/setup` again. You can turn it off afterwards.');
+  }
+  const { guild } = await getSetup(env, true, true), app = await getApp(env);
+  const [channels, roles] = await Promise.all([rest(env, 'GET', `/guilds/${guild}/channels`), rest(env, 'GET', `/guilds/${guild}/roles`)]);
+  const made = [], problems = [];
+  const step = async (what, fn) => { try { return await fn(); } catch (err) { console.error(what, err); problems.push(`${what}: ${err.message}`); return null; } };
+  const role = name => roles.find(r => norm(r.name) === norm(name));
+  const channel = (name, category = false) => channels.find(c => (category ? c.type === 4 : c.type === 0 || c.type === 5) && norm(c.name) === norm(name));
+
+  for (const [name, mentionable] of [[GUEST_ROLE, false], ...Object.keys(PING_ROLES).map(n => [n, true]), ...LFG.map(k => [k.role, true])]) {
+    if (role(name)) continue;
+    await step(`@${name}`, async () => { roles.push(await rest(env, 'POST', `/guilds/${guild}/roles`, { name, permissions: '0', mentionable })); made.push(`@${name}`); });
+  }
+
+  const allow = (id, type, yes, no = 0) => ({ id, type, allow: String(yes), deny: String(no) });
+  const me = allow(app.id, 1, VIEW | SEND | EMBED);
+  const everyone = no => allow(guild, 0, 0, no);
+  const officers = yes => OFFICER_ROLES.map(role).filter(Boolean).map(r => allow(r.id, 0, yes));
+  const create = async (name, more, type = 0) => channel(name, type === 4) || step(type === 4 ? `${name} category` : `#${name}`, async () => {
+    const c = await rest(env, 'POST', `/guilds/${guild}/channels`, { name, type, ...more });
+    channels.push(c);
+    made.push(type === 4 ? `the ${name} category` : `#${name}`);
+    return c;
+  });
+
+  // alerts: the old shared channel becomes #sortie, and the other two join it in the same category, with its permissions
+  const shared = !channel(CHANNELS.sortie) && channel('sortie-archon');
+  if (shared) {
+    await step('#sortie-archon', async () => {
+      Object.assign(shared, await rest(env, 'PATCH', `/channels/${shared.id}`, { name: CHANNELS.sortie }));
+      made.push(`#${CHANNELS.sortie} (renamed from #sortie-archon)`);
+    });
+  }
+  const parent_id = (channel(CHANNELS.sortie) || channel(CHANNELS.baro) || channel(CHANNELS.fissures))?.parent_id;
+  if (parent_id) {
+    for (const name of [CHANNELS.sortie, CHANNELS.archon, CHANNELS.arbitration]) {
+      const had = channel(name), c = await create(name, { parent_id });
+      if (!had && c && !c.permission_overwrites?.length) problems.push(`#${name} didn’t take over its category’s permissions. Open its settings → Permissions → Sync Now.`);
+    }
+  } else problems.push('I can’t see the Alerts category, so I didn’t add alert channels. Give my role View Channel there.');
+
+  // squads: hidden from everyone except the people who picked that role
+  const member = role(MEMBER_ROLE);
+  if (!member) problems.push(`There’s no ${MEMBER_ROLE} role, so I left out the squad channels.`);
+  else {
+    const category = await create('LFG', { permission_overwrites: [everyone(VIEW | SEND), me] }, 4);
+    if (category) {
+      await create(CHANNELS.lfgRoles, { parent_id: category.id, permission_overwrites: [everyone(VIEW | SEND), allow(member.id, 0, VIEW), ...officers(VIEW), me] });
+      for (const k of LFG) {
+        const r = role(k.role);
+        if (r) await create(k.channel, { parent_id: category.id, topic: `Squads for ${k.what}`, permission_overwrites: [everyone(VIEW | SEND), allow(r.id, 0, VIEW | SEND), me] });
+      }
+    }
+  }
+
+  // applications: Officers only. The Staff category is hidden from the bot, so this may land outside it
+  await create(CHANNELS.applications, { parent_id: channel('Staff', true)?.id, permission_overwrites: [everyone(VIEW), ...officers(VIEW | SEND), me] });
+  // #welcome is read-only, so the bot allows itself to post there
+  const welcome = channel(CHANNELS.welcome);
+  if (welcome) await step(`#${CHANNELS.welcome}`, () => rest(env, 'PUT', `/channels/${welcome.id}/permissions/${app.id}`, { type: 1, allow: me.allow }));
+  else problems.push(`I can’t see #${CHANNELS.welcome}, so I didn’t post the application button.`);
+
+  const setup = await getSetup(env, true, true), panels = (await env.KV.get('panels', 'json')) || {};
+  for (const [key, id, message] of [['join', setup.channels.welcome, joinPanel()], ['lfg', setup.channels.lfgRoles, lfgPanel()]]) {
+    if (id) await step(`Message in <#${id}>`, async () => { panels[key] = await post(env, id, panels[key], message); });
+  }
+  await env.KV.put('panels', JSON.stringify(panels));
+
+  // Discord only lets a bot give out roles below its own
+  const mine = roles.find(r => r.tags?.bot_id === app.id);
+  const above = [MEMBER_ROLE, GUEST_ROLE, ...Object.keys(PING_ROLES), ...LFG.map(k => k.role)].filter(n => mine && role(n)?.position > mine.position);
+  if (above.length) problems.push(`I can’t give out ${above.join(', ')} yet. In Server Settings → Roles, drag my role above ${above.length === 1 ? 'it' : 'them'}, but keep it below Officer.`);
+
+  return say(fit([
+    made.length ? `**Created:** ${made.join(', ')}` : 'Everything was already there.',
+    ...(problems.length ? ['', '**Still to do**', ...problems.map(p => `- ${p}`)] : ['Nothing left to do.']),
+  ], 1900));
+}
+
+// one standing message per panel: changed in place, or posted again if someone deleted it
+async function post(env, channel, old, message) {
+  if (old?.channel === channel) {
+    try { await rest(env, 'PATCH', `/channels/${channel}/messages/${old.id}`, message); return old; } catch (err) { if (err.status !== 404) throw err; }
+  }
+  return { channel, id: (await rest(env, 'POST', `/channels/${channel}/messages`, { ...message, allowed_mentions: { parse: [] } })).id };
+}

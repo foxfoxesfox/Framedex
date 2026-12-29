@@ -6,16 +6,47 @@ export const GUILD = 'Planarcadia';
 export const CHANNELS = {
   baro: 'baro',
   fissures: 'fissures',
-  missions: 'sortie-archon', // daily sortie, weekly Archon Hunt and the hourly Arbitration
-  lfg: 'lfg',
+  sortie: 'sortie',
+  archon: 'archon-hunt',
+  arbitration: 'arbitration',
+  lfgRoles: 'lfg-roles', // where people pick their squad types
+  welcome: 'welcome', // where newcomers read the rules and apply
+  applications: 'applications', // where Officers approve or reject them
 };
 
-// ping roles people can give themselves with the /roles buttons, and what each one is for
+// alerts arrive silently: an unread badge, no push notification or sound. Wishlist pings still make a sound
+export const SILENT_ALERTS = true;
+
+// squad types for /lfg. Each one gets a role ("LFG Relics") and a channel (#lfg-relics) that only people with the role see.
+// To add one, add a line here, deploy, and run /setup again
+export const LFG = [
+  { name: 'Relics', what: 'Void Fissures and sharing relics' },
+  { name: 'Bosses', what: 'Eidolons, Profit-Taker, the Exploiter Orb and other bosses' },
+  { name: 'Weeklies', what: 'Archon Hunt, Netracells and Archimedeas' },
+  { name: 'Steel Path', what: 'Steel Path missions and the Circuit' },
+  { name: 'Endless', what: 'Arbitrations, Sanctuary Onslaught and long survivals' },
+  { name: 'Liches', what: 'Kuva Liches, Sisters, Codas and Railjack' },
+  { name: 'Farming', what: 'resources, credits and levelling gear' },
+  { name: 'Help', what: 'quests, the star chart, or anything you’re stuck on' },
+].map(k => ({ ...k, role: `LFG ${k.name}`, channel: `lfg-${k.name.toLowerCase().replace(/ /g, '-')}` }));
+
+// joining: approved people get the first role, rejected ones the second
+export const MEMBER_ROLE = 'Member';
+export const GUEST_ROLE = 'Guest';
+export const REAPPLY_HOURS = 24; // how long someone rejected waits before applying again
+// shown in #welcome; run /setup after changing them
+export const RULES = [
+  'Be decent. No harassment, slurs or drama.',
+  'No scams, real-money trading or account selling. Trades go in #trading.',
+  'Keep it safe for work.',
+  'No spam or self-promotion.',
+];
+
+// alert roles people can give themselves with the /roles buttons, and what each one is for
 export const PING_ROLES = {
   Baro: 'Baro Ki’Teer has arrived',
   'Steel Path': 'a new Steel Path fissure worth running',
   Arbitration: 'the Arbitration changed (every hour)',
-  LFG: 'someone is looking for a squad',
 };
 // who may use /roles (server admins always can)
 export const OFFICER_ROLES = ['Officer', 'Warlord'];

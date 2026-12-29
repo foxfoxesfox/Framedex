@@ -19,11 +19,12 @@ export default {
     if (i.type === 1) return json({ type: 1 }); // Discord checking the endpoint
     if (!i.member) return json({ type: 4, data: { content: 'Use me in the clan server.', flags: 64 } });
     if (i.type === 4) return json({ type: 8, data: { choices: await autocomplete(i, env) } });
-    if (i.type !== 2 && i.type !== 3) return new Response('Unknown request', { status: 400 });
+    if (![2, 3, 5].includes(i.type)) return new Response('Unknown request', { status: 400 }); // command, button, form
 
-    const { now, later, ephemeral } = route(i, env);
+    const { now, later, ephemeral, update } = await route(i, env);
     if (now) return json(await now);
     ctx.waitUntil(answer(i, later));
+    if (update) return json({ type: 6 }); // the answer changes the message the button is on
     return json({ type: 5, data: ephemeral ? { flags: 64 } : {} });
   },
 
@@ -59,7 +60,7 @@ async function statusPage(env) {
       lines.push(`Server: ${setup?.guild ? 'found' : 'not found yet. Invite the bot with the link below, then wait up to 5 minutes.'}`);
       if (!setup?.guild) lines.push(await getApp(env).then(a => `https://discord.com/oauth2/authorize?client_id=${a.id}&scope=bot+applications.commands&permissions=${PERMISSIONS}`, () => ''));
       lines.push(`Commands: ${state.commands ? 'registered' : 'not registered yet'}`);
-      if (setup?.guild && setup.missing.length) lines.push(`Not found by name: ${setup.missing.join(', ')}`, 'If a channel does have that name, the bot can’t see it: allow View Channel, Send Messages and Embed Links for the bot’s role there.');
+      if (setup?.guild && setup.missing.length) lines.push(`Not found by name: ${setup.missing.join(', ')}`, 'If one of those channels exists, the bot can’t see it: allow View Channel, Send Messages and Embed Links for the bot’s role there. If it doesn’t exist yet, an admin can run /setup in the server.');
       lines.push(...(state.problems.length ? ['', 'Problems in the last check:', ...state.problems.map(p => `- ${p}`)] : ['Last check: no problems']));
     }
   }
