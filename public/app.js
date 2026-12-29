@@ -1362,6 +1362,17 @@ const weeksAfter = (weeks, now, n) => {
   return at < 0 ? [] : Array.from({ length: n }, (_, k) => weeks[(at + 1 + k) % weeks.length]);
 };
 
+// moves worlds whose state has run out on to the one they're in now, so their timers never wait for the game data
+function rollWorlds() {
+  let moved = false;
+  for (const w of Object.values(WORLDS)) {
+    if (!(new Date(ws?.[w.feed]?.expiry) <= Date.now())) continue;
+    const [now] = timeline(w, 0);
+    if (now) { ws[w.feed] = { ...ws[w.feed], state: now.state, expiry: new Date(now.end).toISOString() }; moved = true; }
+  }
+  return moved;
+}
+
 // what a world is now and the changes after it, worked out from when this state ends and how long each one lasts
 function timeline(w, n = 6) {
   const c = ws?.[w.feed], states = Object.keys(w.order);
@@ -1377,8 +1388,8 @@ const clock = t => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', 
 const dayName = t => (new Date(t).toDateString() === new Date().toDateString() ? 'Today' : new Date(t).toDateString() === new Date(Date.now() + DAY).toDateString() ? 'Tomorrow' : new Date(t).toLocaleDateString(undefined, t - Date.now() < 6 * DAY ? { weekday: 'long' } : { day: 'numeric', month: 'short' }));
 const spell = min => { const m = Math.floor(min), s = Math.round((min - m) * 60), h = Math.floor(m / 60); return [h && `${h}h`, m % 60 && `${m % 60}m`, s && `${s}s`].filter(Boolean).join(' '); };
 // the departures board: when (your time), what, and how long until then
-const departures = (rows, small = 'your local time') => `<div class="card"><h2>What’s next <small>${small}</small></h2><ol class="hiscore departures">
-  ${rows.map(r => `<li${r.weekly ? ' class="weekly"' : ''}><span class="dep-at">${r.weekly ? esc(dayName(r.at)) : `${esc(clock(r.at))}<small>${esc(dayName(r.at))}</small>`}</span><span class="hs-name">${r.name}${r.sub ? `<small>${r.sub}</small>` : ''}</span><span class="hs-score">${flapCd(new Date(r.at).toISOString())}</span></li>`).join('')}</ol></div>`;
+const departures = (all, small = 'your local time') => { const rows = all.filter(r => new Date(r.at) > Date.now()); return !rows.length ? '' : `<div class="card"><h2>What’s next <small>${small}</small></h2><ol class="hiscore departures">
+  ${rows.map(r => `<li${r.weekly ? ' class="weekly"' : ''}><span class="dep-at">${r.weekly ? esc(dayName(r.at)) : `${esc(clock(r.at))}<small>${esc(dayName(r.at))}</small>`}</span><span class="hs-name">${r.name}${r.sub ? `<small>${r.sub}</small>` : ''}</span><span class="hs-score">${flapCd(new Date(r.at).toISOString())}</span></li>`).join('')}</ol></div>`; };
 const facts = (title, xs) => `<div class="card"><h2>${title}</h2><ul class="facts-list">${xs.filter(Boolean).map(x => `<li>${x}</li>`).join('')}</ul></div>`;
 // "Earth/Cetus (Level 10 - 30 Cetus Bounty)" → "Cetus Bounty, level 10–30"
 function dropLabel(n) {
@@ -1469,7 +1480,7 @@ async function renderLivePage(key, view, quiet = false) {
     ${p.until ? `<div class="head-now">${p.big ? `<b class="cap">${p.big}</b>` : ''}${flapCd(p.until)}<span>${p.left}</span></div>` : ''}${p.next ? `<div class="sub">${p.next}</div>` : ''}</div>
     ${wsStale() ? `<p class="stale-note">Game data from ${ago(wsAge())}, still checking for newer.</p>` : ''}${p.cards.join('')}
     <p class="note">Game facts from the <a href="https://wiki.warframe.com">Warframe Wiki</a>.</p>`
-    : `${liveCrumbs('Not available')}<div class="card"><p style="margin:0">The live game data doesn’t have this right now. It’s checked again every 5 minutes.</p></div>`;
+    : `${liveCrumbs('Not available')}<div class="card"><p style="margin:0">${ws ? 'The live game data doesn’t have this right now.' : 'Live game data didn’t load.'} It’s checked again every few minutes.</p></div>`;
   // the 5-minute refresh swaps the content without moving the page, closing folds or replaying anything
   if (quiet) {
     const el = $('#detail'), open = [...el.querySelectorAll('details')].map(d => d.open), at = [...el.querySelectorAll('a, summary')].indexOf(document.activeElement);
@@ -1482,22 +1493,53 @@ async function renderLivePage(key, view, quiet = false) {
 }
 
 // ---------- live world state ----------
-let liveResolve; const liveReady = new Promise(r => (liveResolve = r));
+let liveResolve, liveSettled = false; const liveReady = new Promise(r => (liveResolve = () => { liveSettled = true; r(); }));
 function liveSkeleton() {
   $('#live').innerHTML = `<div class="live-title"><h2>Live now</h2><span>PC · your local time</span></div>` +
     [3, 6, 4].map(n => `<div class="card skel">${Array.from({ length: n }, () => '<i style="margin:12px 0"></i>').join('')}</div>`).join('');
 }
 let lastFetch = 0;
+// the last game data this browser saw, for when none can be loaded; older than a week it says too little
+const LIVE_KEY = 'framedex-live';
+const savedLive = () => { try { const old = JSON.parse(localStorage.getItem(LIVE_KEY)); return Date.now() - new Date(old.timestamp) < 7 * 86400e3 ? old : null; } catch { return null; } };
+const newer = (a, b) => !b || !(new Date(a.timestamp) < new Date(b.timestamp));
+function showSaved() {
+  const old = !ws && savedLive();
+  if (old) useLive(old);
+}
+function useLive(data) {
+  // in an outage the server can hold an older copy than the one on screen
+  if (newer(data, ws)) ws = data;
+  // the Circuit's choices carry no end date of their own: they change with the week, like the Archon Hunt
+  if (ws.duviriCycle && new Date(ws.archonHunt?.expiry) <= Date.now()) ws.duviriCycle.choices = [];
+  renderLive();
+  liveResolve();
+}
+async function grabLive(url, ms) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(ms) });
+  if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) throw new Error('no game data');
+  const data = await res.json();
+  if (!data?.timestamp) throw new Error('no game data');
+  return data;
+}
 async function loadLive() {
   lastFetch = Date.now();
+  // slow to answer: show the saved copy meanwhile
+  const slow = setTimeout(showSaved, 2500);
   try {
-    let res = await fetch('/api/live').catch(() => null);
-    if (!res?.ok || !(res.headers.get('content-type') || '').includes('json')) res = await fetch(WS_DIRECT);
-    ws = await res.json();
-    renderLive();
+    const data = await grabLive('/api/live', 9000).then(d => {
+      const old = savedLive();
+      if (!newer(d, old)) return old;
+      try { localStorage.setItem(LIVE_KEY, JSON.stringify(d)); } catch { /* storage full or blocked */ }
+      return d;
+    }, () => grabLive(WS_DIRECT, 8000));
+    clearTimeout(slow);
+    useLive(data);
   } catch {
-    if (!ws) {
-      $('#live').innerHTML = `<div class="live-title"><h2>Live now</h2></div><div class="card"><p style="margin:0">Live game data didn’t load. Search still works; retrying every 5 minutes.</p></div>`;
+    showSaved();
+    if (ws) renderLive(); // the age it shows moves on
+    else {
+      $('#live').innerHTML = `<div class="live-title"><h2>Live now</h2></div><div class="card"><p style="margin:0">Live game data didn’t load. Search still works; retrying every minute.</p></div>`;
       $('#worlds').innerHTML = '<span class="muted">Live game data unavailable</span>';
     }
   }
@@ -1603,6 +1645,7 @@ function renderLive(animate = !liveShown) {
   const first = !liveShown;
   liveShown = true;
   if (!ws) return;
+  rollWorlds();
   const now = Date.now();
   const baro = ws.voidTrader;
   const baroHere = baro && new Date(baro.activation) <= now && new Date(baro.expiry) > now;
@@ -1615,7 +1658,7 @@ function renderLive(animate = !liveShown) {
 
   // the game data can lag behind (upstream or cache); past 10 minutes say how old it is instead of showing it as current
   const stale = wsStale();
-  // a cycle whose end has passed by more than 3 minutes is out of date: the strip says so, the card greys it
+  // a cycle still past its end is in a state rollWorlds doesn't know: the strip says so, the card greys it
   const over = c => now - new Date(c.expiry) > 180000;
 
   // the strip: open worlds in fixed places, so each is always where you last saw it. "Day 1h 16m" is the time left of Day.
@@ -1655,7 +1698,7 @@ function renderLive(animate = !liveShown) {
 
   const cards = [];
   const title = `<div class="live-title"><h2>Live now</h2><span>PC · your local time</span></div>`
-    + (stale ? `<p class="stale-note">Game data from ${ago(wsAge())}, still checking for newer. Anything already over is greyed out.</p>` : '');
+    + (stale ? `<p class="stale-note">Game data from ${ago(wsAge())}, still checking for newer. World timers keep counting from it.</p>` : '');
 
   // the signature board leads: open fissures, closing soonest first; always shown, so an empty board says why
   const fis = (ws.fissures || []).filter(f => !f.expired && new Date(f.expiry) - now >= 120000);
@@ -1743,7 +1786,7 @@ function renderLive(animate = !liveShown) {
   $('#live').innerHTML = `${title}<div class="live-cards">${cards.join('')}</div>`;
   // cards with a page of their own link to it
   $('#live').querySelectorAll('[data-sec]').forEach(el => { if (LIVE_PAGES.has(el.dataset.sec)) el.insertAdjacentHTML('beforeend', `<p class="note card-more"><a href="#/live/${el.dataset.sec}">What’s next and how it works ${icon('next')}</a></p>`); });
-  if (/^live:/.test(state.current || '') && !first) renderLivePage(state.current.slice(5), state.view, true);
+  if (/^live:/.test(state.current || '') && liveSettled) renderLivePage(state.current.slice(5), state.view, true);
   $('#fiss-seg')?.addEventListener('click', e => { const m = e.target.closest('button')?.dataset.mode; if (m) { fissMode = m; renderLive(true); } });
   if (first) rollIn($('#worlds'));
   if (animate) rollIn($('#live .hiscore') || $('#live'));
@@ -1763,11 +1806,11 @@ function tickCountdowns() {
     const sc = el.closest('.hs-score');
     if (sc) sc.classList.toggle('soon', new Date(el.dataset.exp) - Date.now() < 10 * 60 * 1000);
   });
-  // a world's page works out the next state itself, so it moves on the moment the clock runs out
-  const key = /^live:/.test(state.current || '') && state.current.slice(5);
-  if (WORLDS[key] && [...document.querySelectorAll('#detail .cd')].some(el => left(el.dataset.exp) === 'ended')) renderLivePage(key, state.view, true);
+  // a world just changed: show its next state straight away
+  const moved = rollWorlds();
+  if (moved) renderLive();
   // a cycle or mission just rolled over: fetch the next state instead of showing "ended" for minutes
-  if (ended && Date.now() - lastFetch > 60_000) loadLive();
+  if ((ended || moved || !ws) && Date.now() - lastFetch > 60_000) loadLive();
 }
 
 // ---------- events ----------
@@ -1879,7 +1922,8 @@ function bind() {
 bind();
 skeletonRows();
 liveSkeleton();
-loadLive().then(() => { if (state.items.length && state.current && state.current !== 'live' && !/^(loc|live):/.test(state.current)) route(); });
+loadLive();
+liveReady.then(() => { if (state.items.length && state.current && state.current !== 'live' && !/^(loc|live):/.test(state.current)) route(); });
 setInterval(tickCountdowns, 1000);
 setInterval(loadLive, 5 * 60 * 1000);
 try {

@@ -145,7 +145,7 @@ It's built for Cloudflare's free plan, which stops at its limits instead of char
 - `.github/workflows/prices.yml`: the daily price refresh
 - `scripts/stamp.mjs`: during Cloudflare's build, adds a version to `app.js` and `style.css` in `index.html`, so visitors never get a mix of old and new files after an update
 - `public/`: the site (`index.html`, `style.css`, `app.js`)
-- `functions/api/live.js`: world-state proxy (Baro, fissures, sortie, cycles, Nightwave, invasions), cached 60 seconds
+- `functions/api/live.js`: world-state proxy (Baro, fissures, sortie, cycles, Nightwave, invasions), cached 60 seconds. If warframestat.us fails or takes over 7 seconds, it serves the last good copy (kept up to a week); the page shows how old that is and works out the world timers itself
 - `functions/api/price/[slug].js`: current warframe.market orders for one item, cached 3 minutes
 - `lib/edge-cache.js`: shared edge-cache helper for the functions (kept outside `functions/` so it isn't a route)
 - `scripts/dev.mjs`: local server that also runs the functions

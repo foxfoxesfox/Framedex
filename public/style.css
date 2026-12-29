@@ -200,6 +200,7 @@ body.live .more-live { display: none; }
 .facts-list li:last-child { padding-bottom: 0; }
 .facts-list a { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
 .states .badge { margin-left: 4px; }
+.marquee + .stale-note { margin-top: 12px; }
 .card-more a { display: inline-flex; align-items: center; gap: 4px; }
 a.cycle { text-decoration: none; }
 a.cycle:hover .where { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
@@ -641,10 +642,16 @@ p { text-wrap: pretty; }
 }
 @media (max-width: 800px) {
   .ticker { gap: 8px; padding: 4px 16px; }
-  .ticker > .worlds { margin-left: -4px; }
-  .ticker > .worlds .world { padding: 4px; }
+  .ticker > .worlds { margin-left: -2px; }
+  .ticker > .worlds .world { padding: 4px 2px; }
+  /* three worlds side by side: slightly smaller names and tiles, so "Cambion Vome" isn't cut off */
+  .ticker > .worlds .k { font-size: 13px; }
+  .ticker > .worlds .flap { width: 14px; }
+  .ticker > .worlds .flaps { gap: 1px; }
+  .ticker > .worlds .u { margin-right: 3px; }
+  .ticker > .worlds .u:last-child { margin-right: 0; }
   .ticker > .worlds > .world:nth-child(n + 4) { display: none; }
-  .ticker > .worlds > .muted { padding-left: 4px; }
+  .ticker > .worlds > .muted { padding-left: 2px; }
   .more-live { height: 44px; }
   .live-menu { right: 16px; }
   .live-menu > .menu-worlds + .label { margin-top: 12px; }
@@ -734,8 +741,10 @@ p { text-wrap: pretty; }
   /* no scroll box inside the page scroll on a phone */
   .baro-inv { max-height: none; overflow: visible; }
 }
-@media (max-width: 359px) {
+@media (max-width: 374px) {
   .ticker > .worlds > .world:nth-child(n + 3) { display: none; }
+}
+@media (max-width: 359px) {
   .cat-pick select, .sort select { padding: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
