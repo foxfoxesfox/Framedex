@@ -190,6 +190,9 @@ body.live .more-live { display: none; }
 .head-now .cd { color: inherit; font-size: var(--fs-page); font-weight: 600; }
 .head-now .flap { width: 28px; height: 40px; border-radius: 6px; background: #1e163a linear-gradient(#2a2050 calc(50% - 1px), #000 0 calc(50% + 1px), #1e163a 0); font-size: 26px; line-height: 40px; }
 .head-now .flaps { gap: 3px; }
+/* the big tiles turn a little slower, so the fall can be seen */
+.head-now .old-top { animation-duration: .2s; }
+.head-now .new-low { animation-duration: .22s; animation-delay: calc(var(--wait, 0ms) + .2s); }
 .head-now .u { margin: 0 8px 0 2px; color: var(--on-color); font-size: var(--fs-body); line-height: 40px; }
 .departures li { grid-template-columns: 88px minmax(0, 1fr) auto; }
 .dep-at { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -718,6 +721,9 @@ p { text-wrap: pretty; }
   .hiscore { padding: 8px 12px; }
   .hiscore { --tag: 64px; }
   .departures li { grid-template-columns: 76px minmax(0, 1fr) auto; }
+  /* days to seconds on one line */
+  .head-now .flap { width: 24px; height: 36px; font-size: 22px; line-height: 36px; }
+  .head-now .u { margin: 0 6px 0 1px; }
   /* weekly rows hold long lists of names, so the timer moves under the date */
   .departures .weekly { grid-template-columns: 100px minmax(0, 1fr); grid-template-rows: auto 1fr; row-gap: 4px; align-items: start; }
   .departures .weekly .hs-name { grid-column: 2; grid-row: 1 / span 2; }
@@ -742,6 +748,9 @@ p { text-wrap: pretty; }
   .baro-inv { max-height: none; overflow: visible; }
 }
 @media (max-width: 374px) {
+  .head-now .flap { width: 18px; height: 30px; border-radius: 4px; font-size: 18px; line-height: 30px; }
+  .head-now .flaps { gap: 2px; }
+  .head-now .u { margin: 0 4px 0 1px; font-size: var(--fs-meta); }
   .ticker > .worlds > .world:nth-child(n + 3) { display: none; }
 }
 @media (max-width: 359px) {

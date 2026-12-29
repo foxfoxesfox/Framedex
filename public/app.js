@@ -1477,7 +1477,7 @@ async function renderLivePage(key, view, quiet = false) {
   if (view !== state.view) return;
   const p = ws && (WORLDS[key] ? worldPage(key) : ACTIVITIES[key]());
   const html = p ? `${liveCrumbs(p.name)}<div class="card marquee live-head" style="--hue:var(--cyan)"><h2>${p.name}</h2><div class="sub">${p.sub}</div>
-    ${p.until ? `<div class="head-now">${p.big ? `<b class="cap">${p.big}</b>` : ''}${flapCd(p.until)}<span>${p.left}</span></div>` : ''}${p.next ? `<div class="sub">${p.next}</div>` : ''}</div>
+    ${p.until ? `<div class="head-now">${p.big ? `<b class="cap">${p.big}</b>` : ''}${flapCd(p.until, true)}<span>${p.left}</span></div>` : ''}${p.next ? `<div class="sub">${p.next}</div>` : ''}</div>
     ${wsStale() ? `<p class="stale-note">Game data from ${ago(wsAge())}, still checking for newer.</p>` : ''}${p.cards.join('')}
     <p class="note">Game facts from the <a href="https://wiki.warframe.com">Warframe Wiki</a>.</p>`
     : `${liveCrumbs('Not available')}<div class="card"><p style="margin:0">${ws ? 'The live game data doesn’t have this right now.' : 'Live game data didn’t load.'} It’s checked again every few minutes.</p></div>`;
@@ -1546,16 +1546,17 @@ async function loadLive() {
   liveResolve();
 }
 
-function left(exp) {
+// lists and the strip read "1h 16m" (seconds only in the last minute); a full timer, on an activity's own page, runs to the second
+function left(exp, full = false) {
   const ms = new Date(exp) - Date.now();
   if (!(ms > 0)) return 'ended';
   const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
-  // seconds only matter in the last ten minutes; dropping them elsewhere keeps board rows short
-  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m >= 10 ? `${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`;
+  if (full) return [[d, 'd'], [h, 'h'], [m, 'm'], [s % 60, 's']].slice(d ? 0 : h ? 1 : m ? 2 : 3).map(([n, u]) => n + u).join(' ');
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m` : `${s}s`;
 }
 // just ended: "updating…" while the next state loads; if the game data still hasn't moved on after 3 minutes, say so
-const cdText = (exp, prefix) => {
-  const t = left(exp);
+const cdText = (exp, prefix, full) => {
+  const t = left(exp, full);
   if (t !== 'ended') return prefix + t;
   return Date.now() - new Date(exp) < 180000 ? 'updating…' : 'waiting for game data';
 };
@@ -1563,15 +1564,14 @@ const cdText = (exp, prefix) => {
 const price = s => `<span class="${/\.\d+p$/.test(s) ? 'dec' : /\dp$/.test(s) ? 'int' : ''}">${esc(s)}</span>`;
 const cd = (exp, prefix = '') => `<span class="cd" data-exp="${esc(exp)}" data-prefix="${esc(prefix)}">${esc(cdText(exp, prefix))}</span>`;
 // split-flap timers, like a departures board: on the strip and the fissure board, where times stand on their own.
-// Minutes and seconds keep two digits after a larger unit ("1h 05m"), so the tiles stay put. Screen readers get the plain text.
-const FLAP_TIME = /^(\d+)([dhms])(?: (\d+)([dhms]))?$/;
+// Every unit after the first keeps two digits ("1h 05m 09s"), so the tiles stay put. Screen readers get the plain text.
+const FLAP_TIME = /^\d+[dhms]( \d+[dhms])*$/;
 function flapHTML(t) {
-  const m = t.match(FLAP_TIME);
-  if (!m) return esc(t);
+  if (!FLAP_TIME.test(t)) return esc(t);
   const tiles = n => [...n].map(d => `<span class="flap" data-d="${d}">${d}</span>`).join('');
-  return `<span class="sr-only">${t}</span><span class="flaps" aria-hidden="true">${tiles(m[1])}<span class="u">${m[2]}</span>${m[3] ? `${tiles(m[3].padStart(2, '0'))}<span class="u">${m[4]}</span>` : ''}</span>`;
+  return `<span class="sr-only">${t}</span><span class="flaps" aria-hidden="true">${t.split(' ').map((p, i) => `${tiles(p.slice(0, -1).padStart(i ? 2 : 1, '0'))}<span class="u">${p.slice(-1)}</span>`).join('')}</span>`;
 }
-const flapCd = exp => { const t = cdText(exp, ''); return `<span class="cd flapped" data-exp="${esc(exp)}" data-prefix="" data-t="${esc(t)}">${flapHTML(t)}</span>`; };
+const flapCd = (exp, full = false) => { const t = cdText(exp, '', full); return `<span class="cd flapped"${full ? ' data-full' : ''} data-exp="${esc(exp)}" data-prefix="" data-t="${esc(t)}">${flapHTML(t)}</span>`; };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 // turn one tile from its old digit to the one it now shows: the old top half falls, the new bottom half lands
 function flip(tile, from, delay = 0) {
@@ -1583,9 +1583,19 @@ function flip(tile, from, delay = 0) {
 // only the digits that changed turn, counted from the right so 10m → 9m 59s lines up
 function setFlaps(el, t) {
   if (el.dataset.t === t) return;
-  const old = [...el.querySelectorAll('.flap')].map(f => f.dataset.d).reverse();
-  el.dataset.t = t; el.innerHTML = flapHTML(t);
-  [...el.querySelectorAll('.flap')].reverse().forEach((f, i) => { if (old[i] !== f.dataset.d) flip(f, old[i] ?? '', i * 40); });
+  const tiles = () => [...el.querySelectorAll('.flap')].reverse(), before = tiles(), old = before.map(f => f.dataset.d);
+  const next = document.createElement('span');
+  el.dataset.t = t; next.innerHTML = flapHTML(t);
+  // same tiles, new digits: only the changed ones are touched, so the others can finish turning
+  if (next.textContent.replace(/\d/g, '') === el.textContent.replace(/\d/g, '') && next.querySelectorAll('.flap').length === before.length && before.length) {
+    el.querySelector('.sr-only').textContent = t;
+    const now = [...next.querySelectorAll('.flap')].reverse();
+    before.forEach((f, i) => { if (f.dataset.d !== now[i].dataset.d) f.dataset.d = f.textContent = now[i].dataset.d; else now[i] = null; });
+    before.forEach((f, i) => { if (now[i]) flip(f, old[i], i * 40); });
+    return;
+  }
+  el.innerHTML = next.innerHTML;
+  tiles().forEach((f, i) => { if (old[i] !== f.dataset.d) flip(f, old[i] ?? '', i * 40); });
 }
 // a board that has just appeared rattles into place once
 const rollIn = root => root.querySelectorAll('.flapped').forEach((el, r) => el.querySelectorAll('.flap').forEach((f, i) => flip(f, '', Math.min(r, 10) * 45 + i * 40)));
@@ -1800,7 +1810,7 @@ function tickCountdowns() {
   let ended = false;
   document.querySelectorAll('.cd[data-exp]').forEach(el => {
     if (left(el.dataset.exp) === 'ended') ended = true;
-    const t = cdText(el.dataset.exp, el.dataset.prefix);
+    const t = cdText(el.dataset.exp, el.dataset.prefix, 'full' in el.dataset);
     if (el.classList.contains('flapped')) setFlaps(el, t); else el.textContent = t;
     // board rows turn pink in their last ten minutes, as the clock runs
     const sc = el.closest('.hs-score');
@@ -1924,7 +1934,8 @@ skeletonRows();
 liveSkeleton();
 loadLive();
 liveReady.then(() => { if (state.items.length && state.current && state.current !== 'live' && !/^(loc|live):/.test(state.current)) route(); });
-setInterval(tickCountdowns, 1000);
+// on the second, so a full timer never skips one or shows one twice
+(function tick() { tickCountdowns(); setTimeout(tick, 1005 - Date.now() % 1000); })();
 setInterval(loadLive, 5 * 60 * 1000);
 try {
   await loadItems();
