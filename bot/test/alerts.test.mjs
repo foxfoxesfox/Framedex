@@ -329,7 +329,6 @@ test('members are told once when their time comes, apply, and hear back', async 
   const find = id => w.members.find(m => m.user.id === id), apps = () => w.posts('applications');
   const inChat = (id, payload) => { const { member, guild_id, ...rest } = payload; return send(worker, w, e, { ...rest, user: { id } }); };
   const inServer = (id, payload) => send(worker, w, e, { ...payload, member: { ...find(id), permissions: '0' } });
-  const filled = note => ({ ...click('x'), type: 5, data: { custom_id: 'rank:form', components: [{ type: 18, component: { custom_id: 'note', value: note } }] } });
 
   assert.deepEqual((await run(e, NOW)).problems, []);
   assert.deepEqual(chats(w).map(m => [m.channel, m.content, m.components[0].components[0].label]), [
@@ -341,12 +340,12 @@ test('members are told once when their time comes, apply, and hear back', async 
   assert.equal(chats(w).length, 2, 'told once, not every month');
   setTime(clock = NOW);
 
-  // a lower rank: one click in the private chat
+  // one click in the private chat
   const apply = id => chats(w, id)[0].components[0].components[0].custom_id;
   const calls = w.calls.length, r = await inChat('911', click(apply('911')));
   assert.ok(w.calls.length - calls <= 5, 'a handful of requests');
   assert.ok(r.private);
-  assert.match(r.content, /^Sent\. You’ll get a DM/);
+  assert.match(r.content, /^Applied for Ranger\. You’ll get a DM/);
   assert.equal(apps()[0].content, '<@920> <@921>');
   assert.deepEqual(apps()[0].allowed_mentions, { parse: [], users: ['920', '921'] });
   assert.equal(apps()[0].embeds[0].title, 'Application for Ranger');
@@ -354,14 +353,8 @@ test('members are told once when their time comes, apply, and hear back', async 
   assert.match((await inChat('911', click(apply('911')))).content, /still has to look/);
   assert.equal(apps().length, 1, 'clicking twice sends one');
 
-  // a higher rank asks what they did
-  const modal = await inChat('919', click(apply('919')));
-  assert.equal(modal.type, 9);
-  assert.equal(modal.title, 'Apply for Pathstrider');
-  assert.ok(modal.components.every(c => c.type === 18 && c.label.length <= 45 && c.description.length <= 100));
-  assert.match((await inChat('919', click('rank:apply:Ranger'))).content, /Use the button in <#\d+> to apply for Pathstrider/, 'an old button can’t skip the question');
-  assert.match((await inChat('919', filled('Built the *whole* dojo'))).content, /^Sent/);
-  assert.deepEqual(apps()[1].embeds[0].fields, [{ name: 'Contributions', value: 'Built the \\*whole\\* dojo' }]);
+  // in #ranks too, for whichever rank is next
+  assert.match((await inServer('919', click('rank:apply'))).content, /^Applied for Pathstrider/);
   assert.match((await inServer('919', click('rank:apply'))).content, /still has to look/);
 
   // the button in #ranks says who can't apply, and why
@@ -383,11 +376,10 @@ test('members are told once when their time comes, apply, and hear back', async 
   assert.equal(kv.data.get('rank:911'), undefined);
   const no = await press(apps()[1], 'Not yet');
   assert.match(no.embeds[0].description, /They can apply again <t:\d+:R>$/);
-  assert.equal(no.embeds[0].fields[0].name, 'Contributions', 'what they wrote stays');
   assert.match(chats(w, '919').at(-1).content, /^Not Pathstrider yet\. You can apply again <t:\d+:R> in <#\d+>\.$/);
   assert.match((await inServer('919', click('rank:apply'))).content, /^You can apply again <t:\d+:R>\.$/);
   await kv.delete('rank:919'); // it runs out after 30 days
-  assert.equal((await inServer('919', click('rank:apply'))).type, 9);
+  assert.match((await inServer('919', click('rank:apply'))).content, /^Applied for Pathstrider/);
 
   // Discord having trouble isn't the same as closed messages: it's tried again
   find('913').joined_at = '2020-01-01T00:00:00.000000+00:00';
@@ -396,7 +388,7 @@ test('members are told once when their time comes, apply, and hear back', async 
   w.fail = null;
   assert.deepEqual((await run(e)).problems, []);
   assert.equal(chats(w, '913').length, 1);
-  assert.equal(apps().length, 2);
+  assert.equal(apps().length, 3);
 });
 
 test('officers are asked directly about someone with closed messages', async () => {

@@ -1,7 +1,7 @@
 // Ranks: newcomers start as Guest, and when a member has been in the server long enough for the next rank,
 // the bot tells them they can apply for it. An officer decides: the bot never does that by itself, and never moves anyone down.
-import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, MEMBER_ROLE, OFFICER_ROLES, RANKS, RANK_ASK_DAYS, START_RANK } from '../config.js';
-import { EPHEMERAL, dm, escMd, getSetup, isOfficer, rest, ts } from './discord.js';
+import { CHANNELS, GUEST_ROLE, MEMBER_ROLE, OFFICER_ROLES, RANKS, RANK_ASK_DAYS, START_RANK } from '../config.js';
+import { EPHEMERAL, dm, getSetup, isOfficer, rest, ts } from './discord.js';
 
 const DAY = 86_400_000, GREEN = 0x8be04e, GREY = 0x57506e;
 const button = (custom_id, label, style) => ({ type: 2, custom_id, label, style });
@@ -51,7 +51,7 @@ export async function checkRanks(env, state, { guild, roles }, post) {
   for (const { id, joined_at, from, next } of due.filter(d => !asked[d.id]).slice(0, 5)) {
     let closed = false;
     try {
-      await dm(env, id, { content: `You’ve been in Planarcadia for ${span(next.months)}. You can apply for **${next.name}**.`, components: [{ type: 1, components: [button(`rank:apply:${next.name}`, `Apply for ${next.name}`, 3)] }] });
+      await dm(env, id, { content: `You’ve been in Planarcadia for ${span(next.months)}. You can apply for **${next.name}**.`, components: [{ type: 1, components: [button('rank:apply', `Apply for ${next.name}`, 3)] }] });
     } catch (err) {
       if (err.status !== 403) { failed = err; continue; } // tried again next time
       closed = true;
@@ -85,39 +85,22 @@ async function blocked(env, user) {
   return note ? `You can apply again ${ts(Number(note))}.` : null;
 }
 
-// the button in #ranks, or in the bot's private message, which only says who clicked: there it's all checked once it's sent
-export async function rankApply(i, env, name) {
-  const no = content => ({ now: { type: 4, data: say(content) } });
-  const at = i.member && standing(i.member, await getSetup(env));
-  if (at?.no) return no(at.no);
-  const rank = at?.next || RANKS.find(r => r.name === name && r.months);
-  if (!rank) return no('That button no longer works.');
-  if (!rank.contributions) return { later: () => sendRank(i, env), ephemeral: true };
-  const wait = await blocked(env, (i.member?.user || i.user).id);
-  if (wait) return no(wait);
-  return { now: { type: 9, data: { custom_id: 'rank:form', title: `Apply for ${rank.name}`, components: [
-    { type: 18, label: 'What have you done for the clan?', description: CONTRIBUTIONS.join(', ').slice(0, 100), component: { type: 4, custom_id: 'note', style: 2, min_length: 2, max_length: 500 } },
-  ] } } };
-}
-
-export async function sendRank(i, env) {
+// the button in #ranks, or in the bot's private message. That one only says who clicked, so the rest is looked up
+export async function rankApply(i, env) {
   const setup = await getSetup(env), { roles, guild, channels } = setup, user = (i.member?.user || i.user).id;
   const member = i.member || (await rest(env, 'GET', `/guilds/${guild}/members/${user}`).catch(err => { if (err.status === 404) return null; throw err; }));
   if (!member) return say('You’re not in the server anymore.');
   const at = standing(member, setup), wait = at.no || (await blocked(env, user));
   if (wait) return say(wait);
-  const note = String(i.data.components?.find(c => c.component?.custom_id === 'note')?.component.value || '').trim();
-  // an old button for a lower rank doesn't ask, so it can't be used for this one
-  if (at.next.contributions && !note) return say(`Use the button in ${channels.ranks ? `<#${channels.ranks}>` : `#${CHANNELS.ranks}`} to apply for ${at.next.name}.`);
   if (!channels.applications) return say('Applications aren’t set up yet. Please message an officer.');
   // the ping is a bonus: without the member list the application still goes through
   const officers = officersIn(await rest(env, 'GET', `/guilds/${guild}/members?limit=1000`).catch(() => []), roles);
   await rest(env, 'POST', `/channels/${channels.applications}/messages`, {
     content: officers.map(id => `<@${id}>`).join(' ') || undefined, allowed_mentions: { parse: [], users: officers }, components: buttons(user, at.next.name),
-    embeds: [{ title: `Application for ${at.next.name}`, color: at.next.color, description: `<@${user}> (${at.now}), here since ${ts(member.joined_at, 'D')}`, fields: note ? [{ name: 'Contributions', value: escMd(note) }] : [] }],
+    embeds: [{ title: `Application for ${at.next.name}`, color: at.next.color, description: `<@${user}> (${at.now}), here since ${ts(member.joined_at, 'D')}` }],
   });
   await env.KV.put(`rank:${user}`, 'waiting', { expirationTtl: 7 * DAY / 1000 });
-  return say('Sent. You’ll get a DM once an officer decides.');
+  return say(`Applied for ${at.next.name}. You’ll get a DM once an officer decides.`);
 }
 
 // an officer's answer. It replaces the question, so everyone in the channel sees who decided what
@@ -127,8 +110,7 @@ export async function rankClick(yes, user, name, i, env) {
   if (!isOfficer(i.member, roles)) return no(`Only ${OFFICER_ROLES.join(' or ')} can decide this.`);
   if (!rank || !roles[name]) return no(`I can’t find the ${rank ? name : 'right'} role anymore.`);
   const by = `by <@${i.member.user.id}> ${ts(Date.now())}`;
-  const fields = (i.message.embeds[0].fields || []).map(({ name, value }) => ({ name, value })); // what they wrote stays readable
-  const answer = (title, color, description, components = []) => ({ content: '', embeds: [{ title, color, description, fields }], components });
+  const answer = (title, color, description, components = []) => ({ content: '', embeds: [{ title, color, description }], components });
   // the decision counts even if the message about it doesn't arrive
   const tell = content => dm(env, user, { content }).then(() => '', err => { console.error('Message about a rank', err); return '\nTheir DMs are closed, so tell them yourself'; });
   return { update: true, later: async () => {

@@ -84,14 +84,13 @@ export const PING_ROLES = {
 export const PING_COLOR = 0xff3d8b; // of these roles and the message in #alerts-setup
 // the clan's ranks, named as in the game, highest first. They're titles: only the ones in OFFICER_ROLES can do more.
 // /setup creates the others, in this order.
-// `months` is how long someone has to be in the server before they can apply for that rank; the others are given by hand.
-// With `contributions`, the application asks what they did for the clan; without it, applying is one click
+// `months` is how long someone has to be in the server before they can apply for that rank; the others are given by hand
 export const RANKS = [
   { name: 'Aeon', color: 0xffd23f },
   { name: 'Emanator', color: 0xff3d8b },
   { name: 'Arbiter', color: 0xff9f43 },
-  { name: 'Pathstrider', color: 0xb78cff, months: 36, contributions: true },
-  { name: 'Navigator', color: 0x2de2e6, months: 24, contributions: true },
+  { name: 'Pathstrider', color: 0xb78cff, months: 36 },
+  { name: 'Navigator', color: 0x2de2e6, months: 24 },
   { name: 'Memokeeper', color: 0xf4b6c2, months: 12 },
   { name: 'Ranger', color: 0x8be04e, months: 6 },
   { name: 'Trailblazer', color: 0x4fa3ff },

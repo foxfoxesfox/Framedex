@@ -8,7 +8,7 @@ import {
 import { EPHEMERAL, channelRef, escMd, fit, getSetup, rest, ts } from './discord.js';
 import { VIOLET, YELLOW, baroNextEmbed, extraEmbed, findExtra, nowEmbed, searchExtras } from './game.js';
 import { applyClick, decide, formSent } from './members.js';
-import { rankApply, rankClick, sendRank } from './ranks.js';
+import { rankApply, rankClick } from './ranks.js';
 import { buildServer } from './setup.js';
 
 const IMG = 'https://cdn.warframestat.us/img/';
@@ -282,13 +282,13 @@ const farmFirst = () => rankedRelics().slice(0, 25).map(x => x.r);
 // ---------- dispatch ----------
 // `later` answers "thinking…" at once and fills in the reply, for anything that waits on another server (Discord allows 3 seconds)
 export async function route(i, env) {
-  if (i.type === 5) return { later: () => (i.data.custom_id === 'rank:form' ? sendRank : formSent)(i, env), ephemeral: true };
+  if (i.type === 5) return { later: () => formSent(i, env), ephemeral: true }; // the only form is the application to join
   if (i.type === 3) {
     const [kind, a, b, c] = i.data.custom_id.split(':');
     if (kind === 'lfg') return { now: lfgClick(a, b, Number(c), i.member.user.id, i.message) };
     if (kind === 'join' && a === 'apply') return { now: applyClick(i, env) };
     if (kind === 'join' && (a === 'yes' || a === 'no')) return decide(a === 'yes', b, i, env);
-    if (kind === 'rank' && a === 'apply') return rankApply(i, env, b);
+    if (kind === 'rank' && a === 'apply') return { later: () => rankApply(i, env), ephemeral: true };
     if (kind === 'rank') return rankClick(a === 'yes', b, c, i, env);
     return { now: { type: 4, data: whisper('That button no longer works.') } };
   }
