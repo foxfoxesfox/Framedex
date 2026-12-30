@@ -109,11 +109,15 @@ export function timeline(ws, w, n = 2) {
   return out;
 }
 const minute = at => Math.round(at / MIN) * MIN; // the data's seconds wobble, which would edit the message for nothing
-export const worldRows = ws => WORLDS.flatMap(w => {
+// one line per world for /now; `long` adds what comes next and until when
+export const worldRows = (ws, long) => WORLDS.flatMap(w => {
   const [now, next] = timeline(ws, w);
-  return now ? [`**${w.name}** · ${cap(now.state)}, ${w.random ? 'changes' : next.state} ${ts(minute(now.end))}`] : [];
+  if (!now) return [];
+  const end = minute(now.end);
+  if (!long) return [`**${w.name}** · ${cap(now.state)}, ${w.random ? 'changes' : next.state} ${ts(end)}`];
+  return [[`**${w.name}**`, `${cap(now.state)} until ${ts(end, 't')} (${ts(end)})`, !w.random && `${cap(next.state)} until ${ts(minute(next.end), 't')}`].filter(Boolean).join('\n')];
 });
-export const worldsMessage = ws => ({ embeds: [{ title: 'Open worlds', url: `${SITE}/#/live`, color: CYAN, description: worldRows(ws).join('\n') || 'No game data right now' }] });
+export const worldsMessage = ws => ({ embeds: [{ title: 'Open worlds', url: `${SITE}/#/live`, color: CYAN, description: worldRows(ws, true).join('\n\n') || 'No game data right now' }] });
 // the night that's on or up next on the Plains
 export const nextNight = ws => timeline(ws, WORLDS[0], 3).find(x => x.state === 'night' && x.end - Date.now() > 20 * MIN);
 

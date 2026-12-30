@@ -114,7 +114,7 @@ test('the game’s alerts and rare invasions: one post each, gone when they’re
 test('open worlds: one board that keeps time by itself, and a ping before each night', async () => {
   const { w, e } = start(), dusk = Date.parse(w.ws.cetusCycle.expiry), nights = () => posted(w, 'open-worlds').filter(c => c.body.content);
   await run(e);
-  assert.match(w.posts('open-worlds')[0].embeds[0].description, /Plains of Eidolon\*\* · Day, night <t:\d+:R>[\s\S]*Duviri/);
+  assert.match(w.posts('open-worlds')[0].embeds[0].description, /Plains of Eidolon\*\*\nDay until <t:\d+:t> \(<t:\d+:R>\)\nNight until <t:\d+:t>\n\n[\s\S]*Duviri\*\*\n\w+ until .*\n\w+ until <t:\d+:t>/);
   await run(e, dusk - 10 * MIN);
   assert.equal(nights().length, 0);
   for (let i = 0; i < 4; i++) await run(e, dusk + (i * 5 - 4) * MIN);
@@ -125,7 +125,7 @@ test('open worlds: one board that keeps time by itself, and a ping before each n
   // the game data hasn't moved since: the next night is still counted right
   await run(e, dusk + 151 * MIN);
   assert.equal(nights().length, 2);
-  assert.match(w.posts('open-worlds')[0].embeds[0].description, /Plains of Eidolon\*\* · Night, day/);
+  assert.match(w.posts('open-worlds')[0].embeds[0].description, /Plains of Eidolon\*\*\nNight until .*\nDay until/);
 });
 
 test('the week’s list is corrected in place when the game data catches up', async () => {
