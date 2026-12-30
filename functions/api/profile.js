@@ -11,10 +11,10 @@ export async function onRequest({ request, waitUntil }) {
   const name = (new URL(request.url).searchParams.get('n') || '').trim();
   if (!name || name.length > 40 || /[\u0000-\u001f<>"]/.test(name)) return json({ error: 'Type your in-game name.' }, 400);
 
+  // the cache key has to be on the site's own address; a cache failure never stops the lookup
   const edge = typeof caches !== 'undefined' ? caches.default : null;
-  const key = new Request(`https://framedex.cache/profile/${encodeURIComponent(name.toLowerCase())}`);
-  const hit = await edge?.match(key);
-  if (hit) return hit;
+  const key = new Request(new URL(`/api/profile?n=${encodeURIComponent(name.toLowerCase())}`, request.url).toString());
+  try { const hit = await edge?.match(key); if (hit) return hit; } catch { /* no cache, ask DE */ }
 
   let data;
   try {
@@ -34,6 +34,6 @@ export async function onRequest({ request, waitUntil }) {
     mr: typeof p.PlayerLevel === 'number' ? p.PlayerLevel : null,
     xp: xp.filter(x => x?.ItemType && typeof x.XP === 'number').map(x => [x.ItemType, x.XP]),
   }, 200, 'public, max-age=600');
-  if (edge) (waitUntil || (() => {}))(edge.put(key, out.clone()));
+  try { if (edge) (waitUntil || (() => {}))(edge.put(key, out.clone()).catch(() => {})); } catch { /* caching is optional */ }
   return out;
 }
