@@ -1,7 +1,7 @@
 // /setup: creates the channels and roles named in config.js and posts the bot's standing messages.
 // Safe to run again: it only adds what's missing and updates its own messages and roles. The only thing it deletes
 // is its own older messages in the channels where those stand.
-import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, LFG_COLOR, MEMBER_ROLE, OFFICER_ROLES, PING_COLOR, PING_ROLES, RANKS, READ_ONLY, RULES, SITE, START_RANK, TOPICS } from '../config.js';
+import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, LFG_COLOR, MEMBER_ROLE, OFFICER_ROLES, PING_COLOR, PING_ROLES, RANKS, READ_ONLY, RULES, SITE, STAFF_NOTE, START_RANK, TOPICS } from '../config.js';
 import { norm } from './framedex.js';
 import { EPHEMERAL, fit, getApp, getSetup, isAdmin, rest as send } from './discord.js';
 import { PICKS, reactionPath } from './picks.js';
@@ -25,13 +25,20 @@ const alertsPanel = () => ({
   components: [],
 });
 // lowest rank first, the way people climb them
-const howTo = r => (r.name === GUEST_ROLE ? 'not approved yet' : r.name === START_RANK ? 'approved' : r.months ? span(r.months) : r === RANKS[0] ? 'founder' : `chosen by the ${RANKS[0].name}`);
+const howTo = r => r.staff || (r.name === GUEST_ROLE ? 'not approved yet' : r.name === START_RANK ? 'approved, opens the clan channels' : span(r.months));
+const timed = RANKS.filter(r => r.months);
+const rankList = staff => RANKS.filter(r => !!r.staff === staff).toReversed().map(r => `**${r.name}** · ${howTo(r)}`).join('\n');
 export const ranksPanel = () => ({
-  embeds: [{ title: 'Ranks', color: RANKS[0].color, description: `${RANKS.toReversed().map(r => `**${r.name}** · ${howTo(r)}`).join('\n')}\n\n**Contributions count too**\n${CONTRIBUTIONS.map(c => `- ${c}`).join('\n')}\n\nTime counts from the day you joined this Discord server. Leaving resets it.\nYou’ll get a DM when you can apply. An officer decides.` }],
-  components: rows([button('rank:apply', 'Apply for promotion', 3)]),
+  embeds: [{ title: 'Ranks', color: RANKS[0].color, description: [
+    rankList(false), `\n${timed.at(-1).name} to ${timed[0].name} are a title and a name colour. They don’t unlock anything.`,
+    `\n**Staff**\n${rankList(true)}\n${STAFF_NOTE}`,
+    `\n**Contributions count too**\n${CONTRIBUTIONS.map(c => `- ${c}`).join('\n')}`,
+    '\nTime counts from the day you joined this Discord server. Leaving resets it.\nYou’ll get a DM when you can apply. An officer decides.',
+  ].join('\n') }],
+  components: rows([button('rank:me', 'My rank', 1), button('rank:apply', 'Apply for promotion', 3)]),
 });
 export const joinPanel = () => ({
-  embeds: [{ title: 'Planarcadia', color: 0xff3d8b, description: `**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\nApply with your Warframe name. You’ll get a DM once an officer decides.\n\n[Framedex](${SITE}), our Warframe wiki` }],
+  embeds: [{ title: 'Planarcadia', color: 0xff3d8b, description: `**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\nYou start as ${GUEST_ROLE}. Apply with your Warframe name to become ${START_RANK}, which opens the clan channels. You’ll get a DM once an officer decides.\n\n[Framedex](${SITE}), our Warframe wiki` }],
   components: rows([button('join:apply', 'Apply to join', 3)]),
 });
 

@@ -8,7 +8,7 @@ import {
 import { EPHEMERAL, channelRef, escMd, fit, getSetup, rest, ts } from './discord.js';
 import { VIOLET, YELLOW, baroNextEmbed, extraEmbed, findExtra, nowEmbed, searchExtras } from './game.js';
 import { applyClick, decide, formSent } from './members.js';
-import { rankApply, rankClick } from './ranks.js';
+import { myRank, rankApply, rankClick } from './ranks.js';
 import { buildServer } from './setup.js';
 
 const IMG = 'https://cdn.warframestat.us/img/';
@@ -289,6 +289,7 @@ export async function route(i, env) {
     if (kind === 'join' && a === 'apply') return { now: applyClick(i, env) };
     if (kind === 'join' && (a === 'yes' || a === 'no')) return decide(a === 'yes', b, i, env);
     if (kind === 'rank' && a === 'apply') return { later: () => rankApply(i, env), ephemeral: true };
+    if (kind === 'rank' && a === 'me') return { now: myRank(i, env) };
     if (kind === 'rank') return rankClick(a === 'yes', b, c, i, env);
     return { now: { type: 4, data: whisper('That button no longer works.') } };
   }

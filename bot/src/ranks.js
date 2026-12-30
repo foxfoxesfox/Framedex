@@ -1,6 +1,6 @@
 // Ranks: newcomers start as Guest, and when a member has been in the server long enough for the next rank,
 // the bot tells them they can apply for it. An officer decides: the bot never does that by itself, and never moves anyone down.
-import { CHANNELS, GUEST_ROLE, MEMBER_ROLE, OFFICER_ROLES, RANKS, RANK_ASK_DAYS, START_RANK } from '../config.js';
+import { CHANNELS, GUEST_ROLE, MEMBER_ROLE, OFFICER_ROLES, RANKS, RANK_ASK_DAYS, STAFF_NOTE, START_RANK } from '../config.js';
 import { EPHEMERAL, dm, getSetup, isOfficer, rest, ts } from './discord.js';
 
 const DAY = 86_400_000, GREEN = 0x8be04e, GREY = 0x57506e;
@@ -15,6 +15,7 @@ function since(joined, months) {
 }
 // RANKS runs from high to low, so the first match is someone's highest rank (-1: none)
 const rankOf = (has, roles) => RANKS.findIndex(r => roles[r.name] && has.includes(roles[r.name]));
+const PERK = 'a new title and name colour';
 const nextAfter = now => RANKS.slice(0, now).findLast(r => r.months); // one step at a time
 // their roles can't be tagged by everyone, so not by the bot either: it pings the officers by name
 const officersIn = (people, roles) => people.filter(p => !p.user.bot && OFFICER_ROLES.some(n => p.roles.includes(roles[n]))).map(p => p.user.id).slice(0, 20);
@@ -51,7 +52,7 @@ export async function checkRanks(env, state, { guild, roles }, post) {
   for (const { id, joined_at, from, next } of due.filter(d => !asked[d.id]).slice(0, 5)) {
     let closed = false;
     try {
-      await dm(env, id, { content: `You’ve been in Planarcadia for ${span(next.months)}. You can apply for **${next.name}**.`, components: [{ type: 1, components: [button('rank:apply', `Apply for ${next.name}`, 3)] }] });
+      await dm(env, id, { content: `You’re **${from}** and you’ve been in Planarcadia for ${span(next.months)}. You can apply for **${next.name}**, ${PERK}.`, components: [{ type: 1, components: [button('rank:apply', `Apply for ${next.name}`, 3)] }] });
     } catch (err) {
       if (err.status !== 403) { failed = err; continue; } // tried again next time
       closed = true;
@@ -71,12 +72,14 @@ const say = content => ({ content, flags: EPHEMERAL });
 // which rank someone can apply for now, or why they can't
 function standing({ roles: has, joined_at }, { roles, channels }) {
   const now = rankOf(has, roles), next = nextAfter(now === -1 ? RANKS.length : now);
-  if (now !== -1 && !next) return { no: `There’s no rank to apply for above ${RANKS[now].name}.` };
-  if (!has.includes(roles[MEMBER_ROLE]) || has.includes(roles[GUEST_ROLE])) return { no: `Apply to join in ${channels.welcome ? `<#${channels.welcome}>` : `#${CHANNELS.welcome}`} first.` };
+  const you = `You’re **${RANKS[now]?.name}**`;
+  if (RANKS[now]?.staff) return { no: `${you}. There’s nothing to apply for.` };
+  if (now !== -1 && !next) return { no: `${you}. The ranks above are staff. ${STAFF_NOTE}` };
+  if (!has.includes(roles[MEMBER_ROLE]) || has.includes(roles[GUEST_ROLE])) return { no: `You’re **${GUEST_ROLE}**. Apply to join in ${channels.welcome ? `<#${channels.welcome}>` : `#${CHANNELS.welcome}`} to open the clan channels.` };
   if (now === -1) return { no: 'You don’t have a rank yet. Try again in a few minutes.' };
   const at = since(joined_at, next.months);
-  if (at > Date.now()) return { no: `You can apply for ${next.name} ${ts(at)}, on ${ts(at, 'D')}.` };
-  return { now: RANKS[now].name, next };
+  if (at > Date.now()) return { no: `${you}. You can apply for **${next.name}**, ${PERK}, ${ts(at)} (${ts(at, 'D')}).` };
+  return { now: RANKS[now].name, you, next };
 }
 // one short-lived note per person: an application that's waiting, or when they may try again
 async function blocked(env, user) {
@@ -85,13 +88,19 @@ async function blocked(env, user) {
   return note ? `You can apply again ${ts(Number(note))}.` : null;
 }
 
+// the other button in #ranks: only tells, never applies
+export async function myRank(i, env) {
+  const at = standing(i.member, await getSetup(env)), wait = !at.no && (await blocked(env, i.member.user.id));
+  return { type: 4, data: say(at.no || `${at.you}. ${wait || `You can apply for **${at.next.name}** now, ${PERK}.`}`) };
+}
+
 // the button in #ranks, or in the bot's private message. That one only says who clicked, so the rest is looked up
 export async function rankApply(i, env) {
   const setup = await getSetup(env), { roles, guild, channels } = setup, user = (i.member?.user || i.user).id;
   const member = i.member || (await rest(env, 'GET', `/guilds/${guild}/members/${user}`).catch(err => { if (err.status === 404) return null; throw err; }));
   if (!member) return say('You’re not in the server anymore.');
-  const at = standing(member, setup), wait = at.no || (await blocked(env, user));
-  if (wait) return say(wait);
+  const at = standing(member, setup), wait = !at.no && (await blocked(env, user));
+  if (at.no || wait) return say(at.no || `${at.you}. ${wait}`);
   if (!channels.applications) return say('Applications aren’t set up yet. Please message an officer.');
   // the ping is a bonus: without the member list the application still goes through
   const officers = officersIn(await rest(env, 'GET', `/guilds/${guild}/members?limit=1000`).catch(() => []), roles);
@@ -100,7 +109,7 @@ export async function rankApply(i, env) {
     embeds: [{ title: `Application for ${at.next.name}`, color: at.next.color, description: `<@${user}> (${at.now}), here since ${ts(member.joined_at, 'D')}` }],
   });
   await env.KV.put(`rank:${user}`, 'waiting', { expirationTtl: 7 * DAY / 1000 });
-  return say(`Applied for ${at.next.name}. You’ll get a DM once an officer decides.`);
+  return say(`${at.you} and applied for **${at.next.name}**. You’ll get a DM once an officer decides.`);
 }
 
 // an officer's answer. It replaces the question, so everyone in the channel sees who decided what

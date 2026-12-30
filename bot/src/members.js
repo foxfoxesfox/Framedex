@@ -53,7 +53,7 @@ export async function formSent(i, env) {
 // tells the applicant what was decided and what to do next. Not everyone allows messages from server members
 async function tell(env, user, { channels }, yes) {
   const at = key => (channels[key] ? `<#${channels[key]}>` : `#${CHANNELS[key]}`);
-  const content = yes ? `You’re in, Tenno.\nPings: ${at('alertsSetup')}\nSquads: ${at('lfgRoles')}\nEverything else: \`/help\` in the server`
+  const content = yes ? `You’re in, Tenno. Your rank is **${START_RANK}**${channels.ranks ? `, see <#${channels.ranks}>` : ''}.\nPings: ${at('alertsSetup')}\nSquads: ${at('lfgRoles')}\nEverything else: \`/help\` in the server`
     : `Your Planarcadia application wasn’t approved. You can apply again in ${at('welcome')} after ${REAPPLY_HOURS} hours.`;
   try {
     await dm(env, user, { content });

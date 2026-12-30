@@ -84,11 +84,12 @@ export const PING_ROLES = {
 export const PING_COLOR = 0xff3d8b; // of these roles and the message in #alerts-setup
 // the clan's ranks, named as in the game, highest first. They're titles: only the ones in OFFICER_ROLES can do more.
 // /setup creates the others, in this order.
-// `months` is how long someone has to be in the server before they can apply for that rank; the others are given by hand
+// `months` is how long someone has to be in the server before they can apply for that rank; the others are given by hand.
+// `staff` is what someone with that rank does, shown in #ranks
 export const RANKS = [
-  { name: 'Aeon', color: 0xffd23f },
-  { name: 'Emanator', color: 0xff3d8b },
-  { name: 'Arbiter', color: 0xff9f43 },
+  { name: 'Aeon', color: 0xffd23f, staff: 'leader' },
+  { name: 'Emanator', color: 0xff3d8b, staff: 'admin, 2 years or more' },
+  { name: 'Arbiter', color: 0xff9f43, staff: 'moderator, 1 year or more' },
   { name: 'Pathstrider', color: 0xb78cff, months: 36 },
   { name: 'Navigator', color: 0x2de2e6, months: 24 },
   { name: 'Memokeeper', color: 0xf4b6c2, months: 12 },
@@ -97,6 +98,7 @@ export const RANKS = [
   { name: GUEST_ROLE, color: 0x8a849c },
 ];
 export const START_RANK = 'Trailblazer'; // what someone gets when they're approved
+export const STAFF_NOTE = 'We’re not looking for new staff right now.'; // in #ranks; run /setup after changing it
 export const RANK_ASK_DAYS = 30; // after "Not yet", how long until someone can apply again
 // what the officers look at, shown in the guide in #ranks; run /setup after changing it
 export const CONTRIBUTIONS = [

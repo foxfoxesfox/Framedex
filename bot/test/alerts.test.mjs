@@ -332,8 +332,8 @@ test('members are told once when their time comes, apply, and hear back', async 
 
   assert.deepEqual((await run(e, NOW)).problems, []);
   assert.deepEqual(chats(w).map(m => [m.channel, m.content, m.components[0].components[0].label]), [
-    ['99911', 'You’ve been in Planarcadia for 6 months. You can apply for **Ranger**.', 'Apply for Ranger'],
-    ['99919', 'You’ve been in Planarcadia for 3 years. You can apply for **Pathstrider**.', 'Apply for Pathstrider'],
+    ['99911', 'You’re **Trailblazer** and you’ve been in Planarcadia for 6 months. You can apply for **Ranger**, a new title and name colour.', 'Apply for Ranger'],
+    ['99919', 'You’re **Navigator** and you’ve been in Planarcadia for 3 years. You can apply for **Pathstrider**, a new title and name colour.', 'Apply for Pathstrider'],
   ]);
   assert.equal(apps().length, 0, 'the officers hear about it once someone applies');
   await run(e, clock + 40 * 24 * HOUR);
@@ -345,7 +345,7 @@ test('members are told once when their time comes, apply, and hear back', async 
   const calls = w.calls.length, r = await inChat('911', click(apply('911')));
   assert.ok(w.calls.length - calls <= 5, 'a handful of requests');
   assert.ok(r.private);
-  assert.match(r.content, /^Applied for Ranger\. You’ll get a DM/);
+  assert.match(r.content, /^You’re \*\*Trailblazer\*\* and applied for \*\*Ranger\*\*\. You’ll get a DM/);
   assert.equal(apps()[0].content, '<@920> <@921>');
   assert.deepEqual(apps()[0].allowed_mentions, { parse: [], users: ['920', '921'] });
   assert.equal(apps()[0].embeds[0].title, 'Application for Ranger');
@@ -354,15 +354,28 @@ test('members are told once when their time comes, apply, and hear back', async 
   assert.equal(apps().length, 1, 'clicking twice sends one');
 
   // in #ranks too, for whichever rank is next
-  assert.match((await inServer('919', click('rank:apply'))).content, /^Applied for Pathstrider/);
+  assert.match((await inServer('919', click('rank:apply'))).content, /applied for \*\*Pathstrider\*\*/);
   assert.match((await inServer('919', click('rank:apply'))).content, /still has to look/);
 
+  // "My rank" tells, and never applies
+  const mine = async id => { const r = await inServer(id, click('rank:me')); assert.ok(r.private); return r.content; };
+  assert.match(await mine('915'), /^You’re \*\*Guest\*\*/);
+  assert.match(await mine('913'), /^You’re \*\*Trailblazer\*\*\. You can apply for \*\*Ranger\*\*.*<t:\d+:R>/);
+  assert.match(await mine('911'), /^You’re \*\*Trailblazer\*\*\. Your application is in/);
+  assert.match(await mine('921'), /^You’re \*\*Aeon\*\*/);
+  w.members.push(joined('922', ago(13), ['Member', 'Ranger']), joined('923', ago(40), ['Member', 'Pathstrider']), joined('924', ago(0), []));
+  assert.equal(await mine('922'), 'You’re **Ranger**. You can apply for **Memokeeper** now, a new title and name colour.');
+  assert.match(await mine('923'), /^You’re \*\*Pathstrider\*\*\. The ranks above are staff\. We’re not looking/);
+  assert.match(await mine('924'), /^You’re \*\*Guest\*\*/, 'before the role is there too');
+  assert.equal(apps().length, 2);
+  w.members.splice(-3);
+
   // the button in #ranks says who can't apply, and why
-  assert.match((await inServer('913', click('rank:apply'))).content, /^You can apply for Ranger <t:\d+:R>, on <t:\d+:D>\.$/);
-  assert.match((await inServer('915', click('rank:apply'))).content, /Apply to join in <#\d+> first/);
-  assert.match((await inServer('918', click('rank:apply'))).content, /no rank to apply for above Arbiter/);
-  assert.match((await inServer('920', click('rank:apply'))).content, /no rank to apply for above Emanator/);
-  assert.match((await inChat('913', click('rank:apply:Ranger'))).content, /You can apply for Ranger/, 'a private chat can’t skip the wait');
+  assert.match((await inServer('913', click('rank:apply'))).content, /^You’re \*\*Trailblazer\*\*\. You can apply for \*\*Ranger\*\*, a new title and name colour, <t:\d+:R> \(<t:\d+:D>\)\.$/);
+  assert.match((await inServer('915', click('rank:apply'))).content, /^You’re \*\*Guest\*\*\. Apply to join in <#\d+> to open the clan channels/);
+  assert.match((await inServer('918', click('rank:apply'))).content, /^You’re \*\*Arbiter\*\*\. There’s nothing/);
+  assert.match((await inServer('920', click('rank:apply'))).content, /^You’re \*\*Emanator\*\*\. There’s nothing/);
+  assert.match((await inChat('913', click('rank:apply:Ranger'))).content, /You can apply for \*\*Ranger/, 'a private chat can’t skip the wait');
   assert.match((await inChat('999', click('rank:apply:Ranger'))).content, /not in the server/);
   assert.match((await inChat('911', click('rank:yes:911:Ranger'))).content, /in the clan server/, 'nobody decides in a private chat');
   assert.equal(apps().length, 2);
@@ -377,9 +390,9 @@ test('members are told once when their time comes, apply, and hear back', async 
   const no = await press(apps()[1], 'Not yet');
   assert.match(no.embeds[0].description, /They can apply again <t:\d+:R>$/);
   assert.match(chats(w, '919').at(-1).content, /^Not Pathstrider yet\. You can apply again <t:\d+:R> in <#\d+>\.$/);
-  assert.match((await inServer('919', click('rank:apply'))).content, /^You can apply again <t:\d+:R>\.$/);
+  assert.match((await inServer('919', click('rank:apply'))).content, /^You’re \*\*Navigator\*\*\. You can apply again <t:\d+:R>\.$/);
   await kv.delete('rank:919'); // it runs out after 30 days
-  assert.match((await inServer('919', click('rank:apply'))).content, /^Applied for Pathstrider/);
+  assert.match((await inServer('919', click('rank:apply'))).content, /applied for \*\*Pathstrider\*\*/);
 
   // Discord having trouble isn't the same as closed messages: it's tried again
   find('913').joined_at = '2020-01-01T00:00:00.000000+00:00';
