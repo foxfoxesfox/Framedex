@@ -233,6 +233,7 @@ test('/setup builds what’s missing from the server as it is today, and running
   assert.equal(get('alerts-setup').parent_id, w.parent);
   const guide = w.posts('ranks')[0].embeds[0].description;
   assert.match(guide, /\*\*Guest\*\* · not approved yet[\s\S]*\*\*Ranger\*\* · 6 months[\s\S]*\*\*Memokeeper\*\* · 1 year\n[\s\S]*\*\*Navigator\*\* · 2 years[\s\S]*\*\*Pathstrider\*\* · 3 years[\s\S]*\*\*Emanator\*\* · chosen by the Aeon\n\*\*Aeon\*\* · founder/);
+  assert.match(guide, /Time counts from the day you joined this Discord server/);
   assert.deepEqual(get('ranks').permission_overwrites.map(o => [o.id, o.allow, o.deny]), [[ID.guild, '0', '2048'], [ID.app, '19456', '0']], 'everyone reads, only the bot writes');
   assert.match(all(w.posts('welcome')[0]), /\*\*Rules\*\*[\s\S]*Apply to join/);
 
