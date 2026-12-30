@@ -20,6 +20,12 @@ export async function rest(env, method, path, body) {
   }
 }
 
+// a private message. Fails with status 403 when that person doesn't accept messages from server members
+export async function dm(env, user, message) {
+  const chat = await rest(env, 'POST', '/users/@me/channels', { recipient_id: user });
+  return rest(env, 'POST', `/channels/${chat.id}/messages`, { ...message, allowed_mentions: { parse: [] } });
+}
+
 const hex = s => new Uint8Array((s.match(/../g) || []).map(b => parseInt(b, 16)));
 // Discord signs every request (Ed25519 over timestamp + body); anything unsigned or older than 5 minutes is refused
 export async function verify(publicKey, signature, timestamp, body) {

@@ -18,7 +18,8 @@ export default {
 
     const i = JSON.parse(body);
     if (i.type === 1) return json({ type: 1 }); // Discord checking the endpoint
-    if (!i.member) return json({ type: 4, data: { content: 'Use me in the clan server.', flags: 64 } });
+    // the bot's private messages have one button, to apply for a rank. Everything else belongs in the server
+    if (!i.member && !/^rank:(apply|form)/.test(i.data?.custom_id || '')) return json({ type: 4, data: { content: 'Use me in the clan server.', flags: 64 } });
     if (i.type === 4) return json({ type: 8, data: { choices: await autocomplete(i, env) } });
     if (![2, 3, 5].includes(i.type)) return new Response('Unknown request', { status: 400 }); // command, button, form
 

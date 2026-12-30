@@ -1,6 +1,6 @@
 // Joining: a newcomer presses Apply in #welcome and fills in a form, and an officer approves or rejects it with one click.
 import { CHANNELS, GUEST_ROLE, MEMBER_ROLE, OFFICER_ROLES, REAPPLY_HOURS, RULES, START_RANK } from '../config.js';
-import { EPHEMERAL, escMd, getSetup, isOfficer, rest, ts } from './discord.js';
+import { EPHEMERAL, dm, escMd, getSetup, isOfficer, rest, ts } from './discord.js';
 
 const say = content => ({ content, flags: EPHEMERAL });
 const DAY = 86400, GREEN = 0x8be04e, GREY = 0x57506e, YELLOW = 0xffd23f;
@@ -56,8 +56,7 @@ async function tell(env, user, { channels }, yes) {
   const content = yes ? `You’re in, Tenno.\nPings: ${at('alertsSetup')}\nSquads: ${at('lfgRoles')}\nEverything else: \`/help\` in the server`
     : `Your Planarcadia application wasn’t approved. You can apply again in ${at('welcome')} after ${REAPPLY_HOURS} hours.`;
   try {
-    const dm = await rest(env, 'POST', '/users/@me/channels', { recipient_id: user });
-    await rest(env, 'POST', `/channels/${dm.id}/messages`, { content, allowed_mentions: { parse: [] } });
+    await dm(env, user, { content });
     return true;
   } catch (err) { console.error('Message to applicant', err); return false; }
 }

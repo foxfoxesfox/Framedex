@@ -84,20 +84,21 @@ export const PING_ROLES = {
 export const PING_COLOR = 0xff3d8b; // of these roles and the message in #alerts-setup
 // the clan's ranks, named as in the game, highest first. They're titles: only the ones in OFFICER_ROLES can do more.
 // /setup creates the others, in this order.
-// `months` is how long someone has to be in the server before the bot asks the officers about that rank; the others are given by hand
+// `months` is how long someone has to be in the server before they can apply for that rank; the others are given by hand.
+// With `contributions`, the application asks what they did for the clan; without it, applying is one click
 export const RANKS = [
   { name: 'Aeon', color: 0xffd23f },
   { name: 'Emanator', color: 0xff3d8b },
   { name: 'Arbiter', color: 0xff9f43 },
-  { name: 'Pathstrider', color: 0xb78cff, months: 36 },
-  { name: 'Navigator', color: 0x2de2e6, months: 24 },
+  { name: 'Pathstrider', color: 0xb78cff, months: 36, contributions: true },
+  { name: 'Navigator', color: 0x2de2e6, months: 24, contributions: true },
   { name: 'Memokeeper', color: 0xf4b6c2, months: 12 },
   { name: 'Ranger', color: 0x8be04e, months: 6 },
   { name: 'Trailblazer', color: 0x4fa3ff },
   { name: GUEST_ROLE, color: 0x8a849c },
 ];
 export const START_RANK = 'Trailblazer'; // what someone gets when they're approved
-export const RANK_ASK_DAYS = 30; // after "Not yet", how long until the bot asks again
+export const RANK_ASK_DAYS = 30; // after "Not yet", how long until someone can apply again
 // what the officers look at, shown in the guide in #ranks; run /setup after changing it
 export const CONTRIBUTIONS = [
   'Dojo donations',

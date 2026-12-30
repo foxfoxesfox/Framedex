@@ -316,8 +316,92 @@ test('newcomers start as Guest, and members get their first rank', async () => {
   assert.equal(rolesOf(w, '901'), '');
 });
 
-test('officers are asked once when someone’s time comes, and decide', async () => {
+// private chats have ids starting with 99 in the stand-in Discord
+const chats = (w, id = '') => [...w.messages.values()].filter(m => m.channel.startsWith(`99${id}`));
+const noChats = (method, path) => (/^\/channels\/99\d+\/messages/.test(path) ? 403 : 0);
+
+test('members are told once when their time comes, apply, and hear back', async () => {
+  const { w, kv, e } = start();
+  w.members = [
+    joined('911', ago(6), ['Member', 'Trailblazer', 'Baro']), joined('913', ago(4), ['Member', 'Trailblazer']), joined('915', ago(40), ['Guest']),
+    joined('918', ago(40), ['Member', 'Arbiter']), joined('919', ago(36), ['Member', 'Navigator']), joined('920', ago(1), ['Emanator']), joined('921', ago(1), ['Aeon']),
+  ];
+  const find = id => w.members.find(m => m.user.id === id), apps = () => w.posts('applications');
+  const inChat = (id, payload) => { const { member, guild_id, ...rest } = payload; return send(worker, w, e, { ...rest, user: { id } }); };
+  const inServer = (id, payload) => send(worker, w, e, { ...payload, member: { ...find(id), permissions: '0' } });
+  const filled = note => ({ ...click('x'), type: 5, data: { custom_id: 'rank:form', components: [{ type: 18, component: { custom_id: 'note', value: note } }] } });
+
+  assert.deepEqual((await run(e, NOW)).problems, []);
+  assert.deepEqual(chats(w).map(m => [m.channel, m.content, m.components[0].components[0].label]), [
+    ['99911', 'You’ve been in Planarcadia for 6 months. You can apply for **Ranger**.', 'Apply for Ranger'],
+    ['99919', 'You’ve been in Planarcadia for 3 years. You can apply for **Pathstrider**.', 'Apply for Pathstrider'],
+  ]);
+  assert.equal(apps().length, 0, 'the officers hear about it once someone applies');
+  await run(e, clock + 40 * 24 * HOUR);
+  assert.equal(chats(w).length, 2, 'told once, not every month');
+  setTime(clock = NOW);
+
+  // a lower rank: one click in the private chat
+  const apply = id => chats(w, id)[0].components[0].components[0].custom_id;
+  const calls = w.calls.length, r = await inChat('911', click(apply('911')));
+  assert.ok(w.calls.length - calls <= 5, 'a handful of requests');
+  assert.ok(r.private);
+  assert.match(r.content, /^Sent\. You’ll get a DM/);
+  assert.equal(apps()[0].content, '<@920> <@921>');
+  assert.deepEqual(apps()[0].allowed_mentions, { parse: [], users: ['920', '921'] });
+  assert.equal(apps()[0].embeds[0].title, 'Application for Ranger');
+  assert.match(apps()[0].embeds[0].description, /^<@911> \(Trailblazer\), here since <t:\d+:D>$/);
+  assert.match((await inChat('911', click(apply('911')))).content, /still has to look/);
+  assert.equal(apps().length, 1, 'clicking twice sends one');
+
+  // a higher rank asks what they did
+  const modal = await inChat('919', click(apply('919')));
+  assert.equal(modal.type, 9);
+  assert.equal(modal.title, 'Apply for Pathstrider');
+  assert.ok(modal.components.every(c => c.type === 18 && c.label.length <= 45 && c.description.length <= 100));
+  assert.match((await inChat('919', click('rank:apply:Ranger'))).content, /Use the button in <#\d+> to apply for Pathstrider/, 'an old button can’t skip the question');
+  assert.match((await inChat('919', filled('Built the *whole* dojo'))).content, /^Sent/);
+  assert.deepEqual(apps()[1].embeds[0].fields, [{ name: 'Contributions', value: 'Built the \\*whole\\* dojo' }]);
+  assert.match((await inServer('919', click('rank:apply'))).content, /still has to look/);
+
+  // the button in #ranks says who can't apply, and why
+  assert.match((await inServer('913', click('rank:apply'))).content, /^You can apply for Ranger <t:\d+:R>, on <t:\d+:D>\.$/);
+  assert.match((await inServer('915', click('rank:apply'))).content, /Apply to join in <#\d+> first/);
+  assert.match((await inServer('918', click('rank:apply'))).content, /no rank to apply for above Arbiter/);
+  assert.match((await inServer('920', click('rank:apply'))).content, /no rank to apply for above Emanator/);
+  assert.match((await inChat('913', click('rank:apply:Ranger'))).content, /You can apply for Ranger/, 'a private chat can’t skip the wait');
+  assert.match((await inChat('999', click('rank:apply:Ranger'))).content, /not in the server/);
+  assert.match((await inChat('911', click('rank:yes:911:Ranger'))).content, /in the clan server/, 'nobody decides in a private chat');
+  assert.equal(apps().length, 2);
+
+  // the decision reaches them
+  const officer = member(ID.user, [ROLE.Emanator]);
+  const press = (m, label) => send(worker, w, e, click(m.components[0].components.find(b => b.label === label).custom_id, officer, m));
+  assert.match((await press(apps()[0], 'Promote')).embeds[0].title, /Promoted to Ranger/);
+  assert.equal(rolesOf(w, '911'), 'Member,Baro,Ranger');
+  assert.equal(chats(w, '911').at(-1).content, 'You’re now **Ranger** in Planarcadia.');
+  assert.equal(kv.data.get('rank:911'), undefined);
+  const no = await press(apps()[1], 'Not yet');
+  assert.match(no.embeds[0].description, /They can apply again <t:\d+:R>$/);
+  assert.equal(no.embeds[0].fields[0].name, 'Contributions', 'what they wrote stays');
+  assert.match(chats(w, '919').at(-1).content, /^Not Pathstrider yet\. You can apply again <t:\d+:R> in <#\d+>\.$/);
+  assert.match((await inServer('919', click('rank:apply'))).content, /^You can apply again <t:\d+:R>\.$/);
+  await kv.delete('rank:919'); // it runs out after 30 days
+  assert.equal((await inServer('919', click('rank:apply'))).type, 9);
+
+  // Discord having trouble isn't the same as closed messages: it's tried again
+  find('913').joined_at = '2020-01-01T00:00:00.000000+00:00';
+  w.fail = (method, path) => (path === '/users/@me/channels' ? 500 : 0);
+  assert.match((await run(e)).problems.join(), /Ranks: .*500/);
+  w.fail = null;
+  assert.deepEqual((await run(e)).problems, []);
+  assert.equal(chats(w, '913').length, 1);
+  assert.equal(apps().length, 2);
+});
+
+test('officers are asked directly about someone with closed messages', async () => {
   const { w, e } = start();
+  w.fail = noChats;
   w.members = [
     joined('911', ago(6), ['Member', 'Trailblazer', 'Baro']), joined('912', ago(40), ['Member', 'Trailblazer']), joined('913', ago(5), ['Member', 'Trailblazer']), joined('914', ago(23), ['Member', 'Memokeeper']),
     joined('915', ago(40), ['Member', 'Trailblazer', 'Guest']), joined('916', ago(40), ['Guest']), joined('917', ago(40), ['Member', 'Pathstrider']), joined('918', ago(40), ['Member', 'Arbiter']), joined('919', ago(36), ['Member', 'Navigator']),
@@ -340,6 +424,7 @@ test('officers are asked once when someone’s time comes, and decide', async ()
   const yes = await press(asks()[0], 'Promote');
   assert.equal(yes.type, 6);
   assert.match(yes.embeds[0].title, /Promoted to Ranger/);
+  assert.match(yes.embeds[0].description, /DMs are closed, so tell them yourself/);
   assert.deepEqual(yes.components, []);
   assert.equal(rolesOf(w, '911'), 'Member,Baro,Ranger', 'the old rank goes, other roles stay');
   const no = await press(asks()[1], 'Not yet');
@@ -370,8 +455,10 @@ test('many at once are spread out, and a missing permission is explained', async
   assert.equal(w.posts('sortie').length, 1, 'alerts go on');
   w.fail = null;
   for (const [asked, guests] of [[5, 10], [10, 12], [12, 12], [12, 12]]) {
+    const calls = w.calls.length;
     s = await run(e);
-    assert.deepEqual([w.posts('applications').length, w.members.filter(m => m.roles.includes(ROLE.Guest)).length], [asked, guests]);
+    assert.ok(w.calls.length - calls < 45, `${w.calls.length - calls} requests in one run`);
+    assert.deepEqual([chats(w).length, w.members.filter(m => m.roles.includes(ROLE.Guest)).length], [asked, guests]);
   }
   assert.deepEqual(s.problems, []);
   // someone it isn't allowed to change doesn't hold up the others

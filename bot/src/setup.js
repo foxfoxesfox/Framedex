@@ -27,7 +27,8 @@ const alertsPanel = () => ({
 // lowest rank first, the way people climb them
 const howTo = r => (r.name === GUEST_ROLE ? 'not approved yet' : r.name === START_RANK ? 'approved' : r.months ? span(r.months) : r === RANKS[0] ? 'founder' : `chosen by the ${RANKS[0].name}`);
 export const ranksPanel = () => ({
-  embeds: [{ title: 'Ranks', color: RANKS[0].color, description: `${RANKS.toReversed().map(r => `**${r.name}** · ${howTo(r)}`).join('\n')}\n\n**Contributions count too**\n${CONTRIBUTIONS.map(c => `- ${c}`).join('\n')}\n\nTime counts from the day you joined this Discord server. Leaving resets it.\nOfficers review you when your time comes up.` }],
+  embeds: [{ title: 'Ranks', color: RANKS[0].color, description: `${RANKS.toReversed().map(r => `**${r.name}** · ${howTo(r)}`).join('\n')}\n\n**Contributions count too**\n${CONTRIBUTIONS.map(c => `- ${c}`).join('\n')}\n\nTime counts from the day you joined this Discord server. Leaving resets it.\nYou’ll get a DM when you can apply. An officer decides.` }],
+  components: rows([button('rank:apply', 'Apply for promotion', 3)]),
 });
 export const joinPanel = () => ({
   embeds: [{ title: 'Planarcadia', color: 0xff3d8b, description: `**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\nApply with your Warframe name. You’ll get a DM once an officer decides.\n\n[Framedex](${SITE}), our Warframe wiki` }],
