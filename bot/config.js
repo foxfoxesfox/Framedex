@@ -60,7 +60,7 @@ export const LFG_COLOR = 0xb78cff; // of these roles and the message in #lfg-rol
 export const MEMBER_ROLE = 'Member'; // opens the clan channels, whatever someone's rank is
 export const GUEST_ROLE = 'Guest'; // the lowest rank: newcomers, rejected people, and anyone you want to put on hold
 export const REAPPLY_HOURS = 24; // how long someone rejected waits before applying again
-// shown in #welcome; run /setup after changing them
+// shown in #welcome and in the application form; run /setup after changing them
 export const RULES = [
   'Be decent. No harassment, slurs or drama.',
   'No scams, real-money trading or account selling. Trades go in #trading.',

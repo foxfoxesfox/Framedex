@@ -30,7 +30,7 @@ export const ranksPanel = () => ({
   embeds: [{ title: 'Ranks', color: RANKS[0].color, description: `${RANKS.toReversed().map(r => `**${r.name}** · ${howTo(r)}`).join('\n')}\n\n**Contributions count too**\n${CONTRIBUTIONS.map(c => `- ${c}`).join('\n')}\n\nOfficers review you when your time comes up. Leaving the server resets it.` }],
 });
 export const joinPanel = () => ({
-  embeds: [{ title: 'Planarcadia', color: 0xff3d8b, description: `${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\nApply with your Warframe name. You’ll get a DM once an officer decides.\n\n[Framedex](${SITE}), our Warframe wiki` }],
+  embeds: [{ title: 'Planarcadia', color: 0xff3d8b, description: `**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\nApply with your Warframe name. You’ll get a DM once an officer decides.\n\n[Framedex](${SITE}), our Warframe wiki` }],
   components: rows([button('join:apply', 'Apply to join', 3)]),
 });
 

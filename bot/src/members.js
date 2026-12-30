@@ -1,5 +1,5 @@
 // Joining: a newcomer presses Apply in #welcome and fills in a form, and an officer approves or rejects it with one click.
-import { CHANNELS, GUEST_ROLE, MEMBER_ROLE, OFFICER_ROLES, REAPPLY_HOURS, START_RANK } from '../config.js';
+import { CHANNELS, GUEST_ROLE, MEMBER_ROLE, OFFICER_ROLES, REAPPLY_HOURS, RULES, START_RANK } from '../config.js';
 import { EPHEMERAL, escMd, getSetup, isOfficer, rest, ts } from './discord.js';
 
 const say = content => ({ content, flags: EPHEMERAL });
@@ -24,7 +24,8 @@ export async function applyClick(i, env) {
   return { type: 9, data: { custom_id: 'join:form', title: 'Join Planarcadia', components: [
     label('Your Warframe name', { type: 4, custom_id: 'name', style: 1, min_length: 2, max_length: 40, placeholder: 'Exactly as it shows in the game' }),
     label('Anything we should know?', { type: 4, custom_id: 'note', style: 2, max_length: 300, required: false }, 'Who invited you, your platform. Optional.'),
-    label('The rules', { type: 22, custom_id: 'rules', options: [{ value: 'yes', label: 'I’ve read the rules and I’ll follow them' }] }),
+    { type: 10, content: `**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}` }, // plain text, right above the box to tick
+    label('Do you agree?', { type: 22, custom_id: 'rules', options: [{ value: 'yes', label: 'I’ll follow these rules' }] }),
   ] } };
 }
 

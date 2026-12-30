@@ -127,7 +127,7 @@ export const member = (id = ID.user, roles = []) => ({ user: { id }, roles, perm
 const base = who => ({ id: '1', application_id: ID.app, token: 'tok', guild_id: ID.guild, member: who || member() });
 export const command = (name, options = [], who) => ({ ...base(who), type: 2, data: { name, options } });
 export const click = (custom_id, who, message) => ({ ...base(who), type: 3, data: { custom_id, component_type: 2 }, message });
-export const form = (fields, who) => ({ ...base(who), type: 5, data: { custom_id: 'join:form', components: Object.entries(fields).map(([custom_id, v]) => ({ type: 18, component: { custom_id, ...(Array.isArray(v) ? { values: v } : { value: v }) } })) } });
+export const form = (fields, who) => ({ ...base(who), type: 5, data: { custom_id: 'join:form', components: [{ type: 10, id: 3 }, ...Object.entries(fields).map(([custom_id, v]) => ({ type: 18, component: { custom_id, ...(Array.isArray(v) ? { values: v } : { value: v }) } }))] } });
 export const typing = (name, options, who) => ({ ...base(who), type: 4, data: { name, options } });
 
 // sends an interaction the way Discord does and returns what the person ends up seeing

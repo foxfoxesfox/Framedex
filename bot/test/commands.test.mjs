@@ -4,7 +4,7 @@ import { CH, ID, KV, NOW, ROLE, checkMessage, click, command, env, form, member,
 import worker from '../src/index.js';
 import { COMMANDS, baroEmbed, item, relic, price } from '../src/commands.js';
 import { items, priced } from '../src/framedex.js';
-import { CHANNELS, LFG, LFG_COLOR, PING_COLOR, PING_ROLES, RANKS, TOPICS } from '../config.js';
+import { CHANNELS, LFG, LFG_COLOR, PING_COLOR, PING_ROLES, RANKS, RULES, TOPICS } from '../config.js';
 
 const w = world(), kv = new KV(), e = env(kv), ctx = { waitUntil() {} };
 const ask = payload => send(worker, w, e, payload);
@@ -139,8 +139,9 @@ test('joining: a form, then Approve or Reject by an officer', async () => {
   const roleCalls = () => w.calls.filter(c => c.path.includes('/roles/')).map(c => `${c.method} ${c.path.split('/').at(-1)}`);
   const modal = await ask(click('join:apply', who));
   assert.equal(modal.type, 9);
-  assert.deepEqual(modal.components.map(c => c.component.type), [4, 4, 22]);
-  assert.ok(modal.title.length <= 45 && modal.components.every(c => c.label.length <= 45 && (c.description || '').length <= 100));
+  assert.deepEqual(modal.components.map(c => c.component?.type ?? c.type), [4, 4, 10, 22]);
+  for (const rule of RULES) assert.ok(modal.components[2].content.includes(rule), 'the form shows the rules it asks about');
+  assert.ok(modal.title.length <= 45 && modal.components.filter(c => c.type === 18).every(c => c.label.length <= 45 && (c.description || '').length <= 100));
   assert.match((await ask(form({ name: 'Tenno', note: '', rules: [] }, who))).content, /agree to the rules/);
   assert.equal(w.posts('applications').length, 0);
 
@@ -232,7 +233,7 @@ test('/setup builds what’s missing from the server as it is today, and running
   const guide = w.posts('ranks')[0].embeds[0].description;
   assert.match(guide, /\*\*Guest\*\* · not approved yet[\s\S]*\*\*Ranger\*\* · 6 months[\s\S]*\*\*Memokeeper\*\* · 1 year\n[\s\S]*\*\*Navigator\*\* · 2 years[\s\S]*\*\*Pathstrider\*\* · 3 years[\s\S]*\*\*Emanator\*\* · chosen by the Aeon\n\*\*Aeon\*\* · founder/);
   assert.deepEqual(get('ranks').permission_overwrites.map(o => [o.id, o.allow, o.deny]), [[ID.guild, '0', '2048'], [ID.app, '19456', '0']], 'everyone reads, only the bot writes');
-  assert.match(all(w.posts('welcome')[0]), /Apply to join/);
+  assert.match(all(w.posts('welcome')[0]), /\*\*Rules\*\*[\s\S]*Apply to join/);
 
   // the second run adds the ranks, as titles only, and says where to put them
   Object.assign(mine, { position: 60 });
