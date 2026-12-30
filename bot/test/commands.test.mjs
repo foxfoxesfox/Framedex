@@ -135,7 +135,7 @@ test('/lfg posts a squad that people can join, leave and close', async () => {
 });
 
 test('joining: a form, then Approve or Reject by an officer', async () => {
-  const who = { ...member(ID.third), user: { id: ID.third, username: 'new_*tenno*' } }, officer = member(ID.user, [ID.officer]);
+  const who = { ...member(ID.third), joined_at: '2026-12-01T10:00:00.000000+00:00', user: { id: ID.third, username: 'new_*tenno*' } }, officer = member(ID.user, [ID.officer]);
   const roleCalls = () => w.calls.filter(c => c.path.includes('/roles/')).map(c => `${c.method} ${c.path.split('/').at(-1)}`);
   const modal = await ask(click('join:apply', who));
   assert.equal(modal.type, 9);
@@ -150,6 +150,7 @@ test('joining: a form, then Approve or Reject by an officer', async () => {
   const [post] = w.posts('applications');
   assert.deepEqual(post.allowed_mentions, { parse: [] });
   assert.equal(post.embeds[0].fields[0].value, 'Excal \\@everyone');
+  assert.deepEqual(post.embeds[0].fields[2], { name: 'Joined the server', value: `<t:${Date.parse('2026-12-01T10:00:00Z') / 1000}:R>`, inline: true });
   const press = (m, label, by) => ask(click(m.components[0].components.find(b => b.label.startsWith(label)).custom_id, by, m));
 
   const before = roleCalls().length, denied = await press(post, 'Approve', member(ID.other));

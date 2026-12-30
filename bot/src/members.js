@@ -37,13 +37,12 @@ export async function formSent(i, env) {
   const answer = Object.fromEntries((i.data.components || []).map(c => [c.component?.custom_id, c.component?.value ?? c.component?.values]));
   const name = String(answer.name || '').trim(), note = String(answer.note || '').trim();
   if (!name || !answer.rules?.includes('yes')) return say('Fill in your Warframe name and agree to the rules, then try again.');
-  const created = Number((BigInt(user.id) >> 22n) + 1420070400000n); // Discord ids hold the time the account was made
   await rest(env, 'POST', `/channels/${channels.applications}/messages`, {
     allowed_mentions: { parse: [] }, components: buttons(user.id),
     embeds: [{ title: 'New application', color: YELLOW, fields: [
       { name: 'Warframe name', value: escMd(name), inline: true },
       { name: 'Discord', value: `<@${user.id}> (${escMd(user.username || 'unknown')})`, inline: true },
-      { name: 'Discord account made', value: ts(created), inline: true },
+      ...(i.member.joined_at ? [{ name: 'Joined the server', value: ts(i.member.joined_at), inline: true }] : []),
       ...(note ? [{ name: 'Note', value: escMd(note) }] : []),
     ] }],
   });
