@@ -321,13 +321,15 @@ test('officers are asked once when someone’s time comes, and decide', async ()
   w.members = [
     joined('911', ago(6), ['Member', 'Trailblazer', 'Baro']), joined('912', ago(40), ['Member', 'Trailblazer']), joined('913', ago(5), ['Member', 'Trailblazer']), joined('914', ago(23), ['Member', 'Memokeeper']),
     joined('915', ago(40), ['Member', 'Trailblazer', 'Guest']), joined('916', ago(40), ['Guest']), joined('917', ago(40), ['Member', 'Pathstrider']), joined('918', ago(40), ['Member', 'Arbiter']), joined('919', ago(36), ['Member', 'Navigator']),
+    joined('920', ago(1), ['Emanator']), joined('921', ago(1), ['Aeon']),
   ];
   await run(e, NOW);
   const asks = () => w.posts('applications'), titles = () => asks().map(m => `${m.embeds[0].description.match(/\d+/)[0]} ${m.embeds[0].title}`);
   assert.deepEqual(titles(), ['911 Ready for Ranger?', '912 Ready for Ranger?', '919 Ready for Pathstrider?'], 'one step at a time, and Guests wait');
   assert.match(asks()[0].embeds[0].description, /for 6 months, since <t:\d+:D>/);
   assert.match(asks()[2].embeds[0].description, /for 3 years/);
-  assert.equal(asks()[0].flags, 4096);
+  assert.deepEqual(asks().map(m => [m.content, m.flags]), [['<@920> <@921>', undefined], [undefined, 4096], [undefined, 4096]], 'one ping for the officers');
+  assert.deepEqual(asks()[0].allowed_mentions, { parse: [], roles: [], users: ['920', '921'] });
   assert.equal(rolesOf(w, '911'), 'Member,Trailblazer,Baro', 'nothing changes by itself');
   await run(e);
   assert.equal(asks().length, 3, 'asked once');

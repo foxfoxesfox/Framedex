@@ -43,8 +43,11 @@ export async function checkRanks(env, state, { guild, roles }, post) {
   // asked once per rank, and again after a while if nothing came of it
   const asked = Object.fromEntries(due.flatMap(({ id, next }) => (state.asked[id]?.rank === next.name && Date.now() - state.asked[id].at < RANK_ASK_DAYS * DAY ? [[id, state.asked[id]]] : [])));
   state.asked = asked;
-  for (const { id, joined_at, from, next } of due.filter(d => !asked[d.id]).slice(0, 5)) {
+  // it pings the officers by name, once for all of them: their roles can't be tagged by everyone, so not by the bot either
+  const officers = people.filter(p => !p.user.bot && OFFICER_ROLES.some(n => p.roles.includes(roles[n]))).map(p => p.user.id).slice(0, 20);
+  for (const [n, { id, joined_at, from, next }] of due.filter(d => !asked[d.id]).slice(0, 5).entries()) {
     await post('applications', {
+      users: n ? [] : officers,
       embeds: [{ title: `Ready for ${next.name}?`, color: next.color, description: `<@${id}> (${from}) has been here for ${span(next.months)}, since ${ts(joined_at, 'D')}` }],
       components: buttons(id, next.name),
     });
