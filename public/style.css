@@ -755,6 +755,97 @@ p { text-wrap: pretty; }
 @media (max-width: 359px) {
   .cat-pick select, .sort select { padding: 0; }
 }
+/* ---------- Trackers: mastery (on this device) and shared Dojo decoration lists ---------- */
+.track-tabs { display: inline-flex; margin: 0 0 16px; }
+.track-tabs a { display: inline-flex; align-items: center; height: 32px; padding: 0 16px; border-radius: 999px; font-size: var(--fs-meta); font-weight: 500; color: var(--muted); text-decoration: none; transition: color .15s, background-color .15s; }
+.track-tabs a:hover { color: var(--text); }
+.track-tabs a[aria-current="page"] { background: var(--magenta); color: var(--on-color); }
+.track-sum { display: grid; gap: 8px; }
+.track-sum b { font-size: var(--fs-title); color: var(--text); }
+.track-sum .bar { height: 8px; border-radius: 999px; background: var(--panel); overflow: hidden; }
+.track-sum .bar i { display: block; height: 100%; background: var(--yellow); border-radius: inherit; transition: width .3s var(--ease); }
+.track-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.track-tools input[type="search"], .track-new input, .d-add input, .d-title input, .m-import textarea, .track-tools select {
+  height: 40px; padding: 0 12px; border-radius: var(--r-ctl); border: 2px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs-ui);
+}
+.track-tools input[type="search"] { flex: 1 1 220px; min-width: 0; }
+.track-tools input:focus, .track-new input:focus, .d-add input:focus, .d-title input:focus, .m-import textarea:focus, .trow input:focus, .drow input:focus { outline: none; border-color: var(--magenta); }
+.m-import { display: grid; gap: 8px; margin-top: 12px; }
+.m-import[hidden], .d-sugg[hidden] { display: none; }
+.m-import label { font-size: var(--fs-meta); color: var(--muted); }
+.m-import textarea { height: auto; padding: 8px 12px; font-family: ui-monospace, monospace; font-size: var(--fs-micro); resize: vertical; }
+
+/* the mastery sheet: one grid per row, so the columns line up like a spreadsheet */
+.tgroup { margin-top: 24px; }
+.tgroup h3 { margin: 0 0 4px; font-size: var(--fs-title); font-weight: 600; }
+.tgroup h3 small { font-size: var(--fs-meta); font-weight: 400; color: var(--muted); margin-left: 8px; }
+.tgroup > .note { margin: 0 0 8px; }
+.thead, .trow { display: grid; grid-template-columns: minmax(0, 1fr) 96px 104px minmax(120px, .7fr) 64px; gap: 12px; align-items: center; }
+.thead { padding: 8px 0; font-size: var(--fs-micro); color: var(--muted); border-bottom: 1px solid var(--line-soft); }
+.thead span:last-child, .tpts { text-align: right; }
+.trow { min-height: 48px; padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
+.trow.done .tname a, .trow.done .tname > span { color: var(--lime); }
+.tname { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.tname a, .tname > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; color: var(--text); }
+.tname a:hover { color: var(--magenta-ink); text-decoration: underline; }
+.tick-box { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-meta); color: var(--muted); cursor: pointer; }
+.tick-box input { width: 20px; height: 20px; accent-color: var(--magenta); margin: 0; cursor: pointer; }
+.tick-box input:checked + span { color: var(--text); }
+.trow .tnote, .drow input { height: 32px; min-width: 0; padding: 0 8px; border-radius: var(--r-sm); border: 2px solid transparent; background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-meta); }
+.trow .tnote:hover, .drow input:hover { border-color: var(--line-soft); background: var(--panel); }
+.trow .tnote::placeholder, .drow input::placeholder { color: var(--faint); }
+.tpts { font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* shared decoration lists */
+.track-new { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.track-new input { flex: 1 1 240px; min-width: 0; }
+.d-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.d-title input { flex: 1 1 240px; min-width: 0; font-size: var(--fs-title); font-weight: 600; }
+.donors { margin-top: 12px; }
+.donors .pill { cursor: pointer; font: inherit; font-size: var(--fs-meta); color: var(--text-2); gap: 8px; }
+.donors .pill b { color: var(--yellow); font-weight: 600; }
+.donors .pill[aria-pressed="true"] { border-color: var(--magenta); color: var(--text); }
+.d-add { display: grid; grid-template-columns: minmax(0, 2fr) 80px minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 8px; align-items: center; }
+.d-add input { width: 100%; min-width: 0; }
+.d-pick { position: relative; min-width: 0; }
+.d-sugg { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none; background: var(--raise); border: 2px solid var(--line); border-radius: var(--r-ctl); max-height: 360px; overflow-y: auto; }
+.d-sugg li { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: var(--r-sm); cursor: pointer; }
+.d-sugg li:hover, .d-sugg li:focus { background: var(--surface); outline: none; }
+.d-sugg small { display: block; color: var(--muted); font-size: var(--fs-micro); }
+.dhead, .drow { display: grid; grid-template-columns: minmax(0, 2fr) 64px minmax(0, 1fr) minmax(0, 1.2fr) 104px 32px; gap: 8px; align-items: center; }
+.dhead { margin-top: 16px; padding: 8px 0; font-size: var(--fs-micro); color: var(--muted); border-bottom: 1px solid var(--line-soft); }
+.drow { min-height: 48px; padding: 4px 0; border-bottom: 1px solid var(--line-soft); font-size: var(--fs-meta); }
+.drow .tname input { flex: 1; color: var(--text); font-size: var(--fs-ui); }
+.drow.view .d-by, .drow.view .d-note { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
+.drow .d-qty { font-variant-numeric: tabular-nums; }
+.d-when { color: var(--muted); font-size: var(--fs-micro); }
+.sheet-in { width: 100%; padding: 8px 12px; border-radius: var(--r-ctl); border: 2px solid var(--line); background: var(--panel); color: var(--text); font-family: ui-monospace, monospace; font-size: var(--fs-micro); resize: vertical; }
+.sheet-in:focus { outline: none; border-color: var(--magenta); }
+.file-btn { cursor: pointer; }
+.import-preview { margin-top: 12px; padding: 12px 16px; border-radius: var(--r-ctl); background: var(--panel); border: 1px solid var(--line); }
+.import-preview .actions { margin-top: 12px; }
+.linkish { background: none; border: 0; padding: 0; color: var(--magenta-ink); font: inherit; cursor: pointer; text-decoration: underline; }
+
+@media (max-width: 760px) {
+  /* phones: the name takes the first line with its ticks; the note and points go under it */
+  .thead { display: none; }
+  .trow { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "name own mas" "note note pts"; row-gap: 4px; padding: 8px 0; }
+  .trow .tname { grid-area: name; }
+  .trow .tick-box:nth-of-type(1) { grid-area: own; }
+  .trow .tick-box:nth-of-type(2) { grid-area: mas; }
+  .trow .tick-box { flex-direction: column; gap: 2px; font-size: var(--fs-micro); }
+  .trow .tick-box input { width: 24px; height: 24px; }
+  .trow .tnote { grid-area: note; }
+  .trow .tpts { grid-area: pts; }
+  .d-add { grid-template-columns: minmax(0, 1fr) 72px; }
+  .d-add .d-pick { grid-column: 1 / -1; }
+  .d-add #d-a-by, .d-add #d-a-note { grid-column: 1 / -1; }
+  .d-add button { grid-column: 1 / -1; }
+  .dhead { display: none; }
+  .drow { grid-template-columns: minmax(0, 1fr) 56px 32px; grid-template-areas: "name qty del" "by by when" "note note note"; row-gap: 4px; padding: 8px 0; }
+  .drow .tname { grid-area: name; } .drow .d-qty { grid-area: qty; } .drow > :last-child { grid-area: del; }
+  .drow .d-by { grid-area: by; } .drow .d-when { grid-area: when; text-align: right; } .drow .d-note { grid-area: note; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }

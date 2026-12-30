@@ -128,9 +128,18 @@ async function loadFarmSources() {
       return res[as]();
     };
     const wiki = title => get(`https://wiki.warframe.com/index.php?title=${encodeURIComponent(title)}&action=raw`);
-    const [misSrc, resSrc, venSrc, dropSrc] = await Promise.all([
+    const [misSrc, resSrc, venSrc, dropSrc, modSrc, decoSrc] = await Promise.all([
       wiki('Module:Missions/data'), wiki('Module:Resources/data'), wiki('Module:Vendors/data'), wiki('Module:DropTables/data'),
+      wiki('Module:Weapons/data/modular'), wiki('Module:Decorations/data'),
     ]);
+    // for the trackers: modular parts that give mastery (Kitgun chambers count once as a primary and once as a
+    // secondary; Amp prisms do, scaffolds and braces don't), and the Dojo decorations the clan builds
+    const MOD = parseLuaTable(modSrc, modSrc.indexOf('return'));
+    const modular = Object.entries(MOD).filter(([n, v]) => v && (/\((Primary|Secondary)\)$/.test(n) || (v.Class === 'Amp' && /Prism$|^Mote Amp$|^Sirocco$/.test(n))))
+      .map(([n, v]) => [n, v.Class === 'Amp' ? 'amp' : 'kitgun', v.Image || null]);
+    const DEC = parseLuaTable(decoSrc, decoSrc.indexOf('return'));
+    const dojoDecos = [];
+    for (const [cat, list] of Object.entries(DEC)) if (list && typeof list === 'object') for (const v of Object.values(list)) if (v?.Name) dojoDecos.push([v.Name, cat, v.Image || null]);
     const M = parseLuaTable(misSrc, misSrc.indexOf('local MissionData'));
     const R = parseLuaTable(resSrc, resSrc.indexOf('local ResourceData'));
     // vendors: item name -> [[vendor, cost, currency]]. An offering is { name, type, cost, quantity, Prereq = rank }.
@@ -168,7 +177,7 @@ async function loadFarmSources() {
       }
     }
     if (!nodes.length || !Object.keys(M.RegionResources || {}).length) throw new Error('wiki data came back empty');
-    const data = { regions: M.RegionResources, nodes, resources, bosses, vendors, vendorCur };
+    const data = { regions: M.RegionResources, nodes, resources, bosses, vendors, vendorCur, modular, dojoDecos };
     const prev = existsSync(FARM_SAVED) ? JSON.parse(await readFile(FARM_SAVED, 'utf8')) : null;
     if (JSON.stringify({ ...prev, at: undefined }) !== JSON.stringify({ ...data, at: undefined })) {
       await mkdir(dirname(FARM_SAVED), { recursive: true });
@@ -548,6 +557,87 @@ for (const [key, { n, e }] of [...locIndex].sort((a, b) => a[1].n.localeCompare(
 }
 const LOC_OUT = join(ROOT, 'public', 'data', 'locations.json');
 await writeFile(LOC_OUT, JSON.stringify(locations));
+
+// ---------- trackers: what gives mastery, and the decorations a clan can collect ----------
+// public/data/trackers.json is loaded only by the Trackers page.
+// Mastery: WFCD's masterable items, with Kitgun chambers and Amps from the wiki's modular data (WFCD has
+// four chambers and no Amps). Points are 100 per rank for weapons and Amps, 200 for Warframes, companions,
+// Archwings, Necramechs and K-Drives; rank 40 items (Kuva, Tenet, Coda, Necramechs) give a third more.
+const TRACK_OUT = join(ROOT, 'public', 'data', 'trackers.json');
+{
+  const GROUPS = [
+    ['warframe', 'Warframes'], ['primary', 'Primary'], ['secondary', 'Secondary'], ['melee', 'Melee'],
+    ['kitgun', 'Kitguns'], ['zaw', 'Zaws'], ['amp', 'Amps'], ['companion', 'Companions'], ['compweapon', 'Companion weapons'],
+    ['archwing', 'Archwings'], ['archgun', 'Arch-guns'], ['archmelee', 'Arch-melee'], ['necramech', 'Necramechs'], ['kdrive', 'K-Drives'],
+    ['railjack', 'Railjack'], ['intrinsic', 'Intrinsics'],
+  ];
+  const BIG = new Set(['warframe', 'companion', 'archwing', 'necramech', 'kdrive', 'railjack']);
+  const byName = new Map(items.map(i => [i.n, i]));
+  const mastery = [], seen = new Set();
+  // the game's internal names for an item, so a player profile's XP list (which uses them) can be matched exactly
+  const uniques = new Map();
+  for (const file of ['Warframes', 'Primary', 'Secondary', 'Melee', 'Sentinels', 'Pets', 'SentinelWeapons', 'Archwing', 'Arch-Gun', 'Arch-Melee', 'Misc']) {
+    for (const x of raw[file] || []) if (x.name && x.uniqueName) {
+      const n = x.name.replace(/^<Archwing>\s*/, '').trim();
+      (uniques.get(n) || uniques.set(n, new Set()).get(n)).add(x.uniqueName);
+    }
+  }
+  const add = (name, group, cap, img) => {
+    const n = String(name).replace(/^<Archwing>\s*/, '').trim();
+    if (!n || seen.has(n)) return;
+    seen.add(n);
+    const it = byName.get(n) || byName.get(n.replace(/\s*\((Primary|Secondary)\)$/, ''));
+    mastery.push([slugify(n), n, group, (BIG.has(group) ? 200 : 100) * (cap || 30), img || it?.img || null, it?.id || null, [...(uniques.get(n) || [])]]);
+  };
+  const groupOf = (file, x) => {
+    if (x.name === 'Sirocco') return 'amp'; // the Drifter's gun, which the wiki lists with the Amps
+    if (file === 'Warframes') return x.type === 'Necramech' ? 'necramech' : 'warframe';
+    if (file === 'Melee') return x.type === 'Zaw Component' ? 'zaw' : 'melee';
+    if (file === 'Misc') return x.type === 'K-Drive Component' ? 'kdrive' : null; // Kitgun chambers come from the wiki
+    return { Primary: 'primary', Secondary: 'secondary', Sentinels: 'companion', Pets: 'companion', SentinelWeapons: 'compweapon',
+      Archwing: 'archwing', 'Arch-Gun': 'archgun', 'Arch-Melee': 'archmelee' }[file];
+  };
+  for (const file of ['Warframes', 'Primary', 'Secondary', 'Melee', 'Sentinels', 'Pets', 'SentinelWeapons', 'Archwing', 'Arch-Gun', 'Arch-Melee', 'Misc']) {
+    for (const x of raw[file] || []) {
+      if (!x.masterable || !x.name) continue;
+      const g = groupOf(file, x);
+      // Necramechs go to rank 40, which WFCD doesn't say
+      if (g && !(file === 'Archwing' && x.type !== 'Archwing')) add(x.name, g, g === 'necramech' ? 40 : x.maxLevelCap, x.imageName);
+    }
+  }
+  const miscImg = new Map((raw.Misc || []).map(m => [m.name, m.imageName]));
+  // a Kitgun chamber counts once, whether it's built as a primary or a secondary (the wiki's checklist lists six)
+  for (const [n, g] of farmSrc?.modular || []) { const base = n.replace(/\s*\((Primary|Secondary)\)$/, ''); add(base, g, 30, miscImg.get(base)); }
+  // what WFCD doesn't mark as masterable but the wiki's Mastery Rank Checklist counts (checked December 2026)
+  for (const [n, g] of [['Laika', 'companion'], ['Venari', 'companion'], ['Venari Prime', 'companion'], ['Plexus', 'railjack']]) add(n, g, 30);
+  // intrinsics give mastery too: 1,500 per rank, 50 Railjack ranks and 40 Drifter ranks
+  for (const [n, pts] of [['Railjack Intrinsics', 75000], ['Drifter Intrinsics', 60000]]) {
+    if (!seen.has(n)) { seen.add(n); mastery.push([slugify(n), n, 'intrinsic', pts, null, null, []]); }
+  }
+  mastery.sort((a, b) => GROUPS.findIndex(g => g[0] === a[2]) - GROUPS.findIndex(g => g[0] === b[2]) || a[1].localeCompare(b[1]));
+
+  // decorations: the Orbiter ones (Noggles, plushies, trophies…) from WFCD, and the Dojo ones the clan builds, from the wiki.
+  // [name, category, image, "o" for Orbiter (WFCD image) or "d" for Dojo (wiki image)]
+  let skins = [];
+  try { skins = await load('Skins'); } catch (err) { console.warn('Decorations unavailable:', err.message); }
+  const ORBITER_CATS = { Plushies: 'Plushies', Plants: 'Plants', MasteryTrophies: 'Trophies', PlanetTrophies: 'Trophies', Props: 'Props', TarotCard: 'Cards', BoybandPosters: 'Posters' };
+  const decos = [], dseen = new Set();
+  for (const x of skins) {
+    const path = (x.uniqueName || '').split('/ShipDecos/')[1];
+    if (!path || !x.name || dseen.has('o' + x.name)) continue;
+    dseen.add('o' + x.name);
+    const cat = /^Noggle Statue/.test(x.name) || /BobbleHead/.test(path) ? 'Noggles' : /Poster/.test(x.name) ? 'Posters' : ORBITER_CATS[path.split('/')[0]] || 'Other';
+    decos.push([x.name, cat, x.imageName || null, 'o']);
+  }
+  const dojoCat = c => ({ NineteenNinetyNine: '1999' }[c] || c);
+  for (const [n, cat, img] of farmSrc?.dojoDecos || []) if (!dseen.has('d' + n)) { dseen.add('d' + n); decos.push([n, `Dojo · ${dojoCat(cat)}`, img, 'd']); }
+  decos.sort((a, b) => a[0].localeCompare(b[0]));
+
+  if (skins.length || !existsSync(TRACK_OUT)) {
+    await writeFile(TRACK_OUT, JSON.stringify({ mastery: { groups: GROUPS, items: mastery }, decos }));
+    console.log(`Wrote trackers: ${mastery.length} mastery items, ${decos.length} decorations`);
+  } else console.warn('Kept the existing trackers.json: decorations could not be downloaded.');
+}
 
 const counts = {};
 for (const e of items) counts[e.cat] = (counts[e.cat] || 0) + 1;

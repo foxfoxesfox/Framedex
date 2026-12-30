@@ -35,6 +35,18 @@ Live at `wf.foxesvx.dev`.
 
 Item data refreshes every time the site deploys. If WFCD can't be reached during a build, the build keeps the data already in `public/data` instead of failing.
 
+### Trackers: one setup step for shared lists
+
+The Trackers page has two tabs. **Mastery** saves on each visitor's device and needs nothing on Cloudflare. **Dojo decorations** keeps shared lists (a view link for everyone, an edit link for whoever records donations) in a Cloudflare D1 database, which you attach once:
+
+1. Cloudflare dashboard → Storage & Databases → D1 → Create database. Name it `framedex`.
+2. Workers & Pages → the Pages project → Settings → Bindings → Add → D1 database. Variable name `DB`, database `framedex`. Save.
+3. Redeploy (Deployments → the latest → Retry deployment), or push any change.
+
+The tables create themselves on first use. Until the binding exists, the Dojo tab says shared lists aren't switched on yet. Locally, `npm run dev` keeps lists in `.wrangler/dev-lists.sqlite`.
+
+`/api/profile?n=<in-game name>` reads a player's public Warframe profile (the game's View Profile data) for the mastery tracker's import. It needs no setup.
+
 ### Prices: refreshed daily by a GitHub Action
 
 warframe.market refuses requests from Cloudflare (403), both from the Pages build and from the functions. So:

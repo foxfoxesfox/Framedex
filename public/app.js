@@ -1210,9 +1210,28 @@ function renderWishlist() {
   $('#wish-import')?.addEventListener('click', () => { sharedIds.forEach(id => wish.add(id)); saveWish(); renderWishlist(); });
 }
 
+// ---------- trackers: mastery (on this device) and shared Dojo decoration lists ----------
+// the page's code and data load only when it's opened, so the rest of the site stays as quick as before
+let trackersData = null;
+async function renderTrack(tab, view) {
+  showDetail('<h2 class="page-title">Trackers</h2><div class="card"><p class="muted" style="margin:0">Loading…</p></div>', 'Trackers · Framedex');
+  try {
+    trackersData ||= fetch('data/trackers.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    const [mod, data] = await Promise.all([import('./trackers.js'), trackersData]);
+    if (view !== state.view) return;
+    await mod.render(tab, {
+      data, esc, fmt, norm, icon, img, coll, showDetail, toast, announce,
+      isCurrent: () => view === state.view, rerender: () => renderTrack(tab, state.view),
+    });
+  } catch (err) {
+    trackersData = null;
+    if (view === state.view) showDetail(`<h2 class="page-title">Trackers</h2><div class="card"><p style="margin:0">The trackers didn’t load (${esc(err.message)}). Check your connection and try again.</p></div>`, 'Trackers · Framedex');
+  }
+}
+
 // ---------- routing ----------
 // Live now, Farm now, Wishlist and Clan fill the page; items and locations open beside the list (on phones, instead of it)
-const FULL = new Set(['live', 'farm', 'wishlist', 'clan']);
+const FULL = new Set(['live', 'farm', 'wishlist', 'clan', 'track']);
 const fullPage = k => FULL.has(k) || /^live:/.test(k || '');
 const listShown = () => !state.current || (!phone() && !fullPage(state.current));
 // where each visited page was scrolled to, so going back returns to the same spot
@@ -1238,10 +1257,12 @@ function route() {
   const farm = h === '#/farm';
   const wishes = /^#\/wishlist(\?|$)/.test(h) || /^#\/clan\?(.*&)?w=/.test(h); // older shared wishlists are #/clan?w=…
   const clan = !wishes && /^#\/clan(\?|$)/.test(h);
-  const page = item || loc || topic || farm || wishes || clan;
+  // Trackers: #/track/mastery (the default) or #/track/dojo?l=list&k=edit-key
+  const track = (m = h.match(/^#\/track(?:\/(\w+))?(?:[?]|$)/)) && (m[1] === 'dojo' ? 'dojo' : 'mastery');
+  const page = item || loc || topic || farm || wishes || clan || track;
   // the item page this one was opened from, so a location page can lead back to it
   const prevItem = state.current && state.byId.get(state.current);
-  state.current = item ? item.id : loc ? 'loc:' + loc : topic ? 'live:' + topic : live ? 'live' : farm ? 'farm' : wishes ? 'wishlist' : clan ? 'clan' : null;
+  state.current = item ? item.id : loc ? 'loc:' + loc : topic ? 'live:' + topic : live ? 'live' : farm ? 'farm' : wishes ? 'wishlist' : clan ? 'clan' : track ? 'track' : null;
   document.body.classList.toggle('item', !!page);
   document.body.classList.toggle('full', fullPage(state.current));
   document.body.classList.toggle('live', live);
@@ -1269,6 +1290,7 @@ function route() {
   else if (farm) done = renderFarm(state.view);
   else if (wishes) renderWishlist();
   else if (clan) done = renderClan(state.view);
+  else if (track) done = renderTrack(track, state.view);
   else {
     $('#detail').hidden = true;
     $('#live').hidden = false;
