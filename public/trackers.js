@@ -4,7 +4,6 @@
 
 const MASTERY_KEY = 'framedex.mastery';
 const LISTS_KEY = 'framedex.lists';
-const NAME_KEY = 'framedex.myname';
 const WIKI_IMG = 'https://wiki.warframe.com/w/Special:FilePath/';
 
 // ---------- reading a pasted or opened spreadsheet (Google Sheets and Excel copy as tab-separated; files as CSV) ----------
@@ -57,7 +56,7 @@ const GROUP_NOTES = {
 };
 
 export function render(tab, h) {
-  const tabs = [['mastery', 'Mastery'], ['dojo', 'Dojo decorations']];
+  const tabs = [['mastery', 'Mastery'], ['dojo', 'Decorations']];
   const head = `<h2 class="page-title">Trackers</h2>
     <nav class="seg track-tabs" aria-label="Trackers">${tabs.map(([k, t]) => `<a href="#/track/${k}" aria-current="${k === tab ? 'page' : 'false'}">${t}</a>`).join('')}</nav>`;
   if (tab === 'dojo') return renderDojo(h, head);
@@ -80,12 +79,20 @@ function renderMastery(h, head) {
     for (const it of items) { const s = get(it[0]); all += it[3]; if (s[0]) owned++; if (s[1]) { mastered++; pts += it[3]; } }
     return { owned, mastered, pts, all };
   };
+  // Mastery Rank from points: rank n needs 2,500 × n² in total (MR 30 is 2,250,000), and each Legendary rank after
+  // that needs 147,500 more
+  const rankOf = pts => {
+    if (pts < 2250000) { const n = Math.floor(Math.sqrt(pts / 2500)); return { now: `MR ${n}`, next: `MR ${n + 1}`, need: 2500 * (n + 1) ** 2 - pts }; }
+    const l = Math.floor((pts - 2250000) / 147500);
+    return { now: l ? `Legendary ${l}` : 'MR 30', next: `Legendary ${l + 1}`, need: 2250000 + (l + 1) * 147500 - pts };
+  };
   const summary = () => {
-    const t = totals(), pct = t.all ? (t.pts / t.all) * 100 : 0;
+    const t = totals(), pct = t.all ? (t.pts / t.all) * 100 : 0, r = rankOf(t.pts);
     return `<div class="track-sum">
       <div><b>${fmt(t.mastered)}</b> of ${fmt(items.length)} mastered <span class="muted">· ${fmt(t.owned)} owned</span></div>
       <div class="bar" role="img" aria-label="${Math.round(pct)}% of mastery points"><i style="width:${pct.toFixed(2)}%"></i></div>
-      <div class="muted">${fmt(t.pts)} of ${fmt(t.all)} mastery points</div></div>`;
+      <div class="muted">${fmt(t.pts)} of ${fmt(t.all)} mastery points</div>
+      <div class="mr-line"><b>${r.now}</b> <span class="muted">from what’s ticked here · ${fmt(r.need)} points to ${r.next}</span></div></div>`;
   };
   const matches = it => {
     const s = get(it[0]);
@@ -285,13 +292,18 @@ function renderMastery(h, head) {
   });
 }
 
-// ---------- Dojo decorations: shared lists ----------
+// ---------- Decorations: a shareable collection checklist ----------
+// Every decoration in the item data (Orbiter ones from WFCD, Dojo ones from the wiki), with how many you have.
+// A list is shared like a Google Sheet: a view link for everyone, an edit link for whoever keeps it up to date.
+const PAGE = 150;
 async function renderDojo(h, head) {
   const { esc, fmt, icon } = h;
-  const params = new URLSearchParams((location.hash.split('?')[1] || ''));
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
   const id = params.get('l'), key = params.get('k');
   const mine = load(LISTS_KEY, []);
-  const catalog = new Map(h.data.decos.map(d => [d[0].toLowerCase(), d]));
+  const decos = h.data.decos; // [name, category, image, "o" Orbiter or "d" Dojo]
+  const catalog = new Map(decos.map(d => [d[0].toLowerCase(), d]));
+  const cats = [...new Set(decos.map(d => d[1]))].sort((a, b) => (a.startsWith('Dojo') - b.startsWith('Dojo')) || (a === 'Other') - (b === 'Other') || a.localeCompare(b));
   const decoImg = name => {
     const d = catalog.get(String(name).toLowerCase());
     if (!d?.[2]) return '<span class="thumb sm"></span>';
@@ -306,223 +318,190 @@ async function renderDojo(h, head) {
     return body;
   };
   const linkFor = (lid, k) => `${location.origin}${location.pathname}#/track/dojo?l=${encodeURIComponent(lid)}${k ? `&k=${encodeURIComponent(k)}` : ''}`;
+  const notOn = 'Shared lists aren’t switched on for the site yet. The site owner needs to finish one setup step.';
 
   // no list open: make one, or reopen one of yours
   if (!id) {
     h.showDetail(`${head}
-      <div class="card"><h2>Shared decoration lists</h2>
-        <p style="margin-top:0">Keep track of the decorations and Noggles your clan has donated to the Dojo, like a shared spreadsheet. Make a list, then share its <b>view link</b> with everyone and its <b>edit link</b> with whoever records donations.</p>
+      <div class="card"><h2>Decoration checklists</h2>
+        <p style="margin-top:0">Every decoration in the game, from Noggles and plushies to Dojo pieces, with how many you have. Keep one for yourself, or one for the clan’s Dojo: share its <b>view link</b> with everyone and its <b>edit link</b> with whoever keeps it up to date.</p>
         <form class="track-new" id="d-new"><input id="d-title" maxlength="60" placeholder="List name, e.g. Planarcadia Dojo" aria-label="List name" required>
-          <button class="btn primary" type="submit">Make a list</button></form>
+          <button class="btn primary" type="submit">Make a checklist</button></form>
         <p class="note" id="d-msg" role="status"></p></div>
-      ${mine.length ? `<div class="card"><h2>Your lists <small>on this device</small></h2><ul class="list">${mine.map(l => `<li><a href="#/track/dojo?l=${encodeURIComponent(l.id)}${l.key ? `&k=${encodeURIComponent(l.key)}` : ''}">${esc(l.title)}</a> <span class="node">${l.key ? 'can edit' : 'view only'}</span></li>`).join('')}</ul></div>` : ''}`, 'Dojo decorations · Framedex');
+      ${mine.length ? `<div class="card"><h2>Your checklists <small>on this device</small></h2><ul class="list">${mine.map(l => `<li><a href="#/track/dojo?l=${encodeURIComponent(l.id)}${l.key ? `&k=${encodeURIComponent(l.key)}` : ''}">${esc(l.title)}</a> <span class="node">${l.key ? 'can edit' : 'view only'}</span></li>`).join('')}</ul></div>` : ''}`, 'Decorations · Framedex');
     document.getElementById('d-new').addEventListener('submit', async e => {
       e.preventDefault();
-      const title = document.getElementById('d-title').value.trim();
       const msg = document.getElementById('d-msg');
-      msg.textContent = 'Making the list…';
+      msg.textContent = 'Making the checklist…';
       try {
-        const made = await api('', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title }) });
+        const made = await api('', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: document.getElementById('d-title').value.trim() }) });
         save(LISTS_KEY, [{ id: made.id, title: made.title, key: made.key }, ...mine.filter(l => l.id !== made.id)]);
         location.hash = `#/track/dojo?l=${encodeURIComponent(made.id)}&k=${encodeURIComponent(made.key)}&new=1`;
-      } catch (err) { msg.textContent = err.status === 503 ? 'Shared lists aren’t switched on for the site yet. The site owner needs to finish one setup step.' : `Couldn’t make the list: ${err.message}`; }
+      } catch (err) { msg.textContent = err.status === 503 ? notOn : `Couldn’t make the checklist: ${err.message}`; }
     });
     return;
   }
 
-  h.showDetail(`${head}<div class="card"><p class="muted" style="margin:0">Loading the list…</p></div>`, 'Dojo decorations · Framedex');
+  h.showDetail(`${head}<div class="card"><p class="muted" style="margin:0">Loading the checklist…</p></div>`, 'Decorations · Framedex');
   let list;
   try { list = await api(`/${encodeURIComponent(id)}`); }
   catch (err) {
     if (!h.isCurrent()) return;
-    h.showDetail(`${head}<div class="card"><p style="margin:0">${esc(err.status === 404 ? 'No list with that link. Check you copied all of it.' : err.status === 503 ? 'Shared lists aren’t switched on for the site yet.' : `Couldn’t load the list: ${err.message}`)}</p></div>`, 'Dojo decorations · Framedex');
+    h.showDetail(`${head}<div class="card"><p style="margin:0">${esc(err.status === 404 ? 'No checklist with that link. Check you copied all of it.' : err.status === 503 ? notOn : `Couldn’t load the checklist: ${err.message}`)}</p></div>`, 'Decorations · Framedex');
     return;
   }
   if (!h.isCurrent()) return;
   const canEdit = !!key;
-  // remember the list on this device, with its key when this link has one
   save(LISTS_KEY, [{ id, title: list.title, key: key || mine.find(l => l.id === id)?.key || null }, ...mine.filter(l => l.id !== id)]);
-  const ui = { q: '', by: '', sort: 'new' };
-  let myName = load(NAME_KEY, '');
 
+  // how many of each item, by lower-case name
+  let have = new Map(list.rows.map(r => [r.item.toLowerCase(), r.qty]));
+  const qtyOf = name => have.get(name.toLowerCase()) || 0;
+  const ui = { ...load('framedex.deco-view', { cat: 'all', f: 'all' }), q: '', shown: PAGE };
   const when = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-  const donors = () => {
-    const m = new Map();
-    for (const r of list.rows) if (r.by) m.set(r.by, (m.get(r.by) || 0) + r.qty);
-    return [...m].sort((a, b) => b[1] - a[1]);
+  const words = () => h.norm(ui.q).split(' ').filter(Boolean);
+  const matches = d => {
+    const q = qtyOf(d[0]);
+    if (ui.cat !== 'all' && d[1] !== ui.cat) return false;
+    if (ui.f === 'have' && !q) return false;
+    if (ui.f === 'missing' && q) return false;
+    const w = words();
+    if (w.length) { const n = h.norm(d[0]); if (!w.every(x => n.includes(x))) return false; }
+    return true;
   };
-  const shownRows = () => {
-    const q = h.norm(ui.q);
-    const rows = list.rows.filter(r => (!ui.by || r.by === ui.by) && (!q || h.norm(`${r.item} ${r.note || ''} ${r.by || ''}`).includes(q)));
-    const by = { new: (a, b) => b.added - a.added, name: (a, b) => h.coll.compare(a.item, b.item), donor: (a, b) => h.coll.compare(a.by || '~', b.by || '~') || h.coll.compare(a.item, b.item) }[ui.sort];
-    return rows.sort(by);
-  };
-  const rowHTML = r => canEdit
-    ? `<div class="drow" data-row="${r.id}">
-        <span class="tname">${decoImg(r.item)}<input class="d-item" value="${esc(r.item)}" maxlength="80" aria-label="Item"></span>
-        <input class="d-qty" type="number" min="1" max="999" value="${r.qty}" aria-label="Quantity">
-        <input class="d-by" value="${esc(r.by || '')}" maxlength="40" placeholder="Who" aria-label="Donated by">
-        <input class="d-note" value="${esc(r.note || '')}" maxlength="200" placeholder="Note" aria-label="Note">
-        <span class="d-when">${when(r.added)}</span>
-        <button class="icon-btn" type="button" data-del="${r.id}" aria-label="Remove ${esc(r.item)}">${icon('close')}</button></div>`
-    : `<div class="drow view" data-row="${r.id}">
-        <span class="tname">${decoImg(r.item)}<span>${esc(r.item)}</span></span>
-        <span class="d-qty">${fmt(r.qty)}</span><span class="d-by">${esc(r.by || '–')}</span><span class="d-note">${esc(r.note || '')}</span><span class="d-when">${when(r.added)}</span><span></span></div>`;
-  const tableHTML = () => {
-    const rows = shownRows();
-    return rows.length
-      ? `<div class="dhead" aria-hidden="true"><span>Item</span><span>Qty</span><span>Donated by</span><span>Note</span><span>Added</span><span></span></div>${rows.map(rowHTML).join('')}`
-      : `<p class="muted" style="margin:12px 0 0">${list.rows.length ? 'Nothing matches.' : canEdit ? 'Nothing here yet. Add the first donation above.' : 'Nothing here yet.'}</p>`;
-  };
-  const historyHTML = () => list.history.length ? `<details class="more-list"><summary>Recent changes</summary><ul class="list">${list.history.map(x => {
-    const gone = x.action === 'remove' && x.row_id && !list.rows.some(r => r.id === x.row_id);
-    return `<li>${esc({ add: 'Added', edit: 'Changed', remove: 'Removed', restore: 'Put back', rename: 'Renamed to', import: 'Imported' }[x.action] || x.action)} ${esc(x.summary || '')}
-      <div class="sub">${x.who ? `${esc(x.who)} · ` : ''}${new Date(x.at).toLocaleString()}${gone && canEdit ? ` · <button class="linkish" type="button" data-restore="${x.row_id}">Put it back</button>` : ''}</div></li>`;
-  }).join('')}</ul></details>` : '';
+  // items on the list that aren't in the item data (older rows, or names typed by hand)
+  const extras = () => list.rows.filter(r => !catalog.has(r.item.toLowerCase()));
+
   const sumHTML = () => {
-    const total = list.rows.reduce((t, r) => t + r.qty, 0), d = donors();
-    return `<div class="muted">${fmt(total)} ${total === 1 ? 'decoration' : 'decorations'} in ${fmt(list.rows.length)} ${list.rows.length === 1 ? 'row' : 'rows'}${d.length ? ` · ${d.length} ${d.length === 1 ? 'donor' : 'donors'}` : ''} · updated ${when(list.updated)}</div>
-      ${d.length ? `<div class="pills donors">${d.slice(0, 12).map(([n, q]) => `<button class="pill" type="button" data-donor="${esc(n)}" aria-pressed="${ui.by === n}">${esc(n)} <b>${fmt(q)}</b></button>`).join('')}</div>` : ''}`;
+    const pool = ui.cat === 'all' ? decos : decos.filter(d => d[1] === ui.cat);
+    const got = pool.filter(d => qtyOf(d[0])).length, pct = pool.length ? (got / pool.length) * 100 : 0;
+    const pieces = list.rows.reduce((t, r) => t + r.qty, 0);
+    return `<div class="track-sum"><div><b>${fmt(got)}</b> of ${fmt(pool.length)} ${ui.cat === 'all' ? 'decorations' : esc(ui.cat)} <span class="muted">· ${fmt(pieces)} pieces in total</span></div>
+      <div class="bar" role="img" aria-label="${Math.round(pct)}% collected"><i style="width:${pct.toFixed(2)}%"></i></div>
+      <div class="muted">Updated ${when(list.updated)}</div></div>`;
   };
+  const rowHTML = d => {
+    const q = qtyOf(d[0]);
+    return `<div class="crow${q ? ' have' : ''}" data-item="${esc(d[0])}">
+      <span class="tname">${decoImg(d[0])}<span>${esc(d[0])}<small>${esc(d[1])}</small></span></span>
+      ${canEdit
+        ? `<span class="qty"><button type="button" class="icon-btn" data-d="-1" aria-label="One fewer ${esc(d[0])}"${q ? '' : ' disabled'}>−</button><input type="number" min="0" max="999" value="${q}" aria-label="How many ${esc(d[0])}"><button type="button" class="icon-btn" data-d="1" aria-label="One more ${esc(d[0])}">+</button></span>`
+        : `<span class="qty-view">${q ? `×${fmt(q)}` : '<span class="muted">–</span>'}</span>`}</div>`;
+  };
+  const tableHTML = () => {
+    const shown = decos.filter(matches);
+    const rest = shown.length - ui.shown;
+    const ex = ui.f !== 'missing' && ui.cat === 'all' && !words().length ? extras() : [];
+    return `${shown.slice(0, ui.shown).map(rowHTML).join('')}
+      ${rest > 0 ? `<button class="more" type="button" id="c-more">Show ${fmt(Math.min(PAGE, rest))} more of ${fmt(rest)}</button>` : ''}
+      ${!shown.length ? `<p class="muted" style="margin:12px 0 0">${ui.f === 'have' ? 'Nothing ticked here yet.' : 'Nothing matches.'}</p>` : ''}
+      ${ex.length ? `<div class="label">Not in the item data</div>${ex.map(r => rowHTML([r.item, 'Added by hand', null, 'o'])).join('')}` : ''}`;
+  };
+  const historyHTML = () => list.history.length ? `<details class="more-list"><summary>Recent changes</summary><ul class="list">${list.history.map(x =>
+    `<li>${esc({ set: 'Set', add: 'Added', edit: 'Changed', remove: 'Removed', restore: 'Put back', rename: 'Renamed to', import: 'Imported' }[x.action] || x.action)} ${esc(x.summary || '')}<div class="sub">${new Date(x.at).toLocaleString()}</div></li>`).join('')}</ul></details>` : '';
 
-  const draw = () => {
-    h.showDetail(`${head}
-      <div class="card">
-        <div class="d-title">${canEdit ? `<input id="d-rename" value="${esc(list.title)}" maxlength="60" aria-label="List name">` : `<h2 style="margin:0">${esc(list.title)}</h2>`}
-          <span class="badge">${canEdit ? 'You can edit' : 'View only'}</span></div>
-        <div id="d-sum">${sumHTML()}</div>
-        <div class="actions">
-          <button class="btn" type="button" data-copy="${esc(linkFor(id))}">${icon('link')} Copy view link</button>
-          ${canEdit ? `<button class="btn" type="button" data-copy="${esc(linkFor(id, key))}">${icon('share')} Copy edit link</button>` : ''}
-        </div>
-        ${canEdit ? '<p class="note">Anyone with the edit link can change this list, so share it only with people who record donations. Every change is listed under Recent changes, and removed rows can be put back.</p>' : ''}
-        ${params.get('new') ? '<p class="note"><b>Save the edit link somewhere safe.</b> It’s the only way to edit this list from another device.</p>' : ''}
+  h.showDetail(`${head}
+    <div class="card">
+      <div class="d-title">${canEdit ? `<input id="d-rename" value="${esc(list.title)}" maxlength="60" aria-label="Checklist name">` : `<h2 style="margin:0">${esc(list.title)}</h2>`}
+        <span class="badge">${canEdit ? 'You can edit' : 'View only'}</span></div>
+      <div id="d-sum">${sumHTML()}</div>
+      <div class="actions">
+        <button class="btn" type="button" data-copy="${esc(linkFor(id))}">${icon('link')} Copy view link</button>
+        ${canEdit ? `<button class="btn" type="button" data-copy="${esc(linkFor(id, key))}">${icon('share')} Copy edit link</button>` : ''}
       </div>
-      ${canEdit ? `<div class="card"><h2>Add a donation</h2>
-        <form class="d-add" id="d-add" autocomplete="off">
-          <span class="d-pick"><input id="d-a-item" maxlength="80" placeholder="Decoration, e.g. Noggle Statue - Ordis" aria-label="Decoration" required aria-autocomplete="list" aria-controls="d-sugg"><ul class="d-sugg" id="d-sugg" role="listbox" hidden></ul></span>
-          <input id="d-a-qty" type="number" min="1" max="999" value="1" aria-label="Quantity">
-          <input id="d-a-by" maxlength="40" placeholder="Donated by" value="${esc(myName)}" aria-label="Donated by">
-          <input id="d-a-note" maxlength="200" placeholder="Note (room, colour…)" aria-label="Note">
-          <button class="btn primary" type="submit">Add</button>
-        </form>
-        <details class="more-list" id="d-bulk"><summary>Paste from a spreadsheet</summary>
-          <p class="note" style="margin-top:8px">Copy rows from Google Sheets or Excel, or open a .csv. A column of decoration names is enough; columns called Quantity, Donated by (or Who) and Note are picked up too.</p>
-          <textarea id="d-sheet" class="sheet-in" rows="4" spellcheck="false" placeholder="Decoration	Quantity	Donated by&#10;Noggle Statue - Ordis	2	Miku" aria-label="Pasted spreadsheet"></textarea>
-          <div class="actions"><button class="btn" type="button" id="d-sheet-go">Read it</button><label class="btn file-btn">Open a .csv file<input type="file" id="d-file" accept=".csv,.tsv,.txt,text/csv" hidden></label></div>
-          <div id="d-sheet-out" role="status"></div>
-        </details></div>` : ''}
-      <div class="card">
-        <div class="track-tools">
-          <input type="search" id="d-q" placeholder="Find a decoration, donor or note" aria-label="Find" value="${esc(ui.q)}">
-          <label class="sort">Sort <select id="d-sort"><option value="new">Newest</option><option value="name">Name</option><option value="donor">Donor</option></select></label>
-        </div>
-        <div id="d-table" class="dtable${canEdit ? ' edit' : ''}">${tableHTML()}</div>
-        <div id="d-hist">${historyHTML()}</div>
-      </div>`, `${list.title} · Dojo decorations · Framedex`);
-    wire();
+      ${canEdit ? '<p class="note">Anyone with the edit link can change this checklist, so share it only with people who keep it up to date. Recent changes lists every edit.</p>' : ''}
+      ${params.get('new') ? '<p class="note"><b>Save the edit link somewhere safe.</b> It’s the only way to edit this checklist from another device.</p>' : ''}
+      ${canEdit ? `<details class="more-list" id="d-bulk"><summary>Fill it in from a spreadsheet</summary>
+        <p class="note" style="margin-top:8px">Copy rows from Google Sheets or Excel, or open a .csv. A column of decoration names is enough; a Quantity column is picked up too. Names already on the checklist get the new count.</p>
+        <textarea id="d-sheet" class="sheet-in" rows="4" spellcheck="false" placeholder="Decoration	Quantity&#10;Noggle Statue - Alad V	2" aria-label="Pasted spreadsheet"></textarea>
+        <div class="actions"><button class="btn" type="button" id="d-sheet-go">Read it</button><label class="btn file-btn">Open a .csv file<input type="file" id="d-file" accept=".csv,.tsv,.txt,text/csv" hidden></label></div>
+        <div id="d-sheet-out" role="status"></div></details>` : ''}
+    </div>
+    <div class="card">
+      <div class="track-tools">
+        <input type="search" id="d-q" placeholder="Find a decoration" aria-label="Find a decoration">
+        <select id="d-cat" aria-label="Category"><option value="all">All categories</option>${cats.map(c => `<option value="${esc(c)}"${ui.cat === c ? ' selected' : ''}>${esc(c)} (${fmt(decos.filter(d => d[1] === c).length)})</option>`).join('')}</select>
+        <span class="seg" role="group" aria-label="Show">${[['all', 'All'], ['have', 'Have'], ['missing', 'Missing']].map(([k, t]) => `<button type="button" data-cf="${k}" aria-pressed="${ui.f === k}">${t}</button>`).join('')}</span>
+      </div>
+      <div id="d-table" class="ctable">${tableHTML()}</div>
+      <div id="d-hist">${historyHTML()}</div>
+    </div>`, `${list.title} · Decorations · Framedex`);
+
+  const root = document.getElementById('detail');
+  const redraw = () => { root.querySelector('#d-table').innerHTML = tableHTML(); save('framedex.deco-view', { cat: ui.cat, f: ui.f }); };
+  const refreshMeta = () => { root.querySelector('#d-sum').innerHTML = sumHTML(); root.querySelector('#d-hist').innerHTML = historyHTML(); };
+  const send = async body => {
+    list = await api(`/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-edit-key': key }, body: JSON.stringify(body) });
+    have = new Map(list.rows.map(r => [r.item.toLowerCase(), r.qty]));
+    if (h.isCurrent()) refreshMeta();
   };
 
-  const change = async (body, okMsg) => {
-    try {
-      list = await api(`/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-edit-key': key }, body: JSON.stringify({ ...body, who: myName || undefined }) });
-      if (!h.isCurrent()) return;
-      document.getElementById('d-sum').innerHTML = sumHTML();
-      document.getElementById('d-table').innerHTML = tableHTML();
-      document.getElementById('d-hist').innerHTML = historyHTML();
-      if (okMsg) h.announce(okMsg);
-      return true;
-    } catch (err) { h.toast(err.status === 403 ? 'This link can only view the list.' : `Couldn’t save: ${err.message}`); return false; }
+  root.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => {
+    navigator.clipboard?.writeText(b.dataset.copy).then(() => { h.announce('Link copied'); h.toast('Link copied.'); }, () => h.toast('Couldn’t copy. Your browser blocked the clipboard.'));
+  }));
+  root.querySelector('#d-q').addEventListener('input', e => { ui.q = e.target.value; ui.shown = PAGE; redraw(); });
+  root.querySelector('#d-cat').addEventListener('change', e => { ui.cat = e.target.value; ui.shown = PAGE; redraw(); refreshMeta(); });
+  root.querySelectorAll('[data-cf]').forEach(b => b.addEventListener('click', () => {
+    ui.f = b.dataset.cf; ui.shown = PAGE;
+    root.querySelectorAll('[data-cf]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    redraw();
+  }));
+  root.querySelector('#d-table').addEventListener('click', e => { if (e.target.closest('#c-more')) { ui.shown += PAGE; redraw(); } });
+  if (!canEdit) return;
+
+  root.querySelector('#d-rename').addEventListener('change', async e => {
+    const t = e.target.value.trim();
+    if (t && t !== list.title) try { await send({ op: 'rename', title: t }); h.announce('Checklist renamed'); } catch (err) { h.toast(`Couldn’t save: ${err.message}`); }
+  });
+  // counts change on the page at once; quick clicks on one item are saved together a moment later
+  const pending = new Map();
+  const setQty = (row, q) => {
+    const name = row.dataset.item;
+    q = Math.max(0, Math.min(999, q | 0));
+    if (q) have.set(name.toLowerCase(), q); else have.delete(name.toLowerCase());
+    row.classList.toggle('have', q > 0);
+    row.querySelector('input').value = q;
+    row.querySelector('[data-d="-1"]').disabled = !q;
+    root.querySelector('#d-sum').innerHTML = sumHTML();
+    clearTimeout(pending.get(name));
+    pending.set(name, setTimeout(async () => {
+      pending.delete(name);
+      try { await send({ op: 'set', item: name, qty: q }); }
+      catch (err) { h.toast(err.status === 403 ? 'This link can only view the checklist.' : `Couldn’t save ${name}: ${err.message}`); }
+    }, 500));
   };
+  root.querySelector('#d-table').addEventListener('click', e => {
+    const b = e.target.closest('[data-d]'); if (!b) return;
+    const row = b.closest('.crow');
+    setQty(row, (parseInt(row.querySelector('input').value, 10) || 0) + Number(b.dataset.d));
+  });
+  root.querySelector('#d-table').addEventListener('change', e => {
+    if (!e.target.matches('.crow input')) return;
+    setQty(e.target.closest('.crow'), parseInt(e.target.value, 10) || 0);
+  });
 
-  function wire() {
-    const root = document.getElementById('detail');
-    root.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => {
-      navigator.clipboard?.writeText(b.dataset.copy).then(() => { h.announce('Link copied'); h.toast('Link copied.'); }, () => h.toast('Couldn’t copy. Your browser blocked the clipboard.'));
-    }));
-    const redrawTable = () => { document.getElementById('d-table').innerHTML = tableHTML(); };
-    root.querySelector('#d-q').addEventListener('input', e => { ui.q = e.target.value; redrawTable(); });
-    const sort = root.querySelector('#d-sort'); sort.value = ui.sort;
-    sort.addEventListener('change', e => { ui.sort = e.target.value; redrawTable(); });
-    root.querySelector('#d-sum').addEventListener('click', e => {
-      const b = e.target.closest('[data-donor]'); if (!b) return;
-      ui.by = ui.by === b.dataset.donor ? '' : b.dataset.donor;
-      document.getElementById('d-sum').innerHTML = sumHTML(); redrawTable();
+  // a pasted spreadsheet: preview, then set every count at once
+  const readSheet = text => {
+    const out = root.querySelector('#d-sheet-out');
+    const rows = parseSheet(text);
+    if (!rows.length) { out.innerHTML = '<p class="note">Paste some cells first.</p>'; return; }
+    const { cols, body } = sheetColumns(rows, h.norm);
+    const sets = body.filter(r => r[cols.name]).map(r => ({ item: catalog.get(r[cols.name].toLowerCase())?.[0] || r[cols.name], qty: cols.qty >= 0 ? Math.max(1, parseInt(r[cols.qty], 10) || 1) : 1 }));
+    const unknown = sets.filter(s => !catalog.has(s.item.toLowerCase()));
+    out.innerHTML = `<div class="import-preview"><p style="margin:0"><b>${fmt(sets.length - unknown.length)}</b> decorations matched${unknown.length ? `, ${fmt(unknown.length)} not in the item data (they’re added as typed): ${unknown.slice(0, 6).map(s => esc(s.item)).join(', ')}${unknown.length > 6 ? '…' : ''}` : ''}.${sets.length > 500 ? ' Only the first 500 are added at a time.' : ''}</p>
+      ${sets.length ? '<div class="actions"><button class="btn primary" type="button" data-bulk>Add them</button></div>' : ''}</div>`;
+    out.querySelector('[data-bulk]')?.addEventListener('click', async () => {
+      try { await send({ op: 'setmany', rows: sets.slice(0, 500) }); redraw(); out.innerHTML = '<p class="note">Done. Recent changes lists the import.</p>'; root.querySelector('#d-sheet').value = ''; }
+      catch (err) { h.toast(`Couldn’t save: ${err.message}`); }
     });
-    if (!canEdit) return;
+  };
+  root.querySelector('#d-sheet-go').addEventListener('click', () => readSheet(root.querySelector('#d-sheet').value));
+  root.querySelector('#d-file').addEventListener('change', async e => { const f = e.target.files?.[0]; if (f) { const t = await f.text(); root.querySelector('#d-sheet').value = t.slice(0, 50000); readSheet(t); } });
 
-    root.querySelector('#d-rename').addEventListener('change', e => { const t = e.target.value.trim(); if (t && t !== list.title) change({ op: 'rename', title: t }, 'List renamed'); });
-    // the add form: suggestions from every known decoration, with pictures
-    const item = root.querySelector('#d-a-item'), sugg = root.querySelector('#d-sugg');
-    const pick = name => { item.value = name; sugg.hidden = true; root.querySelector('#d-a-qty').focus(); };
-    item.addEventListener('input', () => {
-      const q = h.norm(item.value);
-      if (q.length < 2) { sugg.hidden = true; return; }
-      // every word typed must appear ("nog ordis" finds "Noggle Statue - Ordis"); names starting with the first word first
-      const words = q.split(' ');
-      const hits = h.data.decos.filter(d => { const n = h.norm(d[0]); return words.every(w => n.includes(w)); })
-        .sort((a, b) => (h.norm(b[0]).startsWith(words[0]) - h.norm(a[0]).startsWith(words[0])) || a[0].length - b[0].length).slice(0, 8);
-      sugg.innerHTML = hits.map(d => `<li role="option" tabindex="-1" data-name="${esc(d[0])}">${decoImg(d[0])}<span>${esc(d[0])}<small>${esc(d[1])}</small></span></li>`).join('');
-      sugg.hidden = !hits.length;
-    });
-    item.addEventListener('keydown', e => { if (e.key === 'ArrowDown' && !sugg.hidden) { e.preventDefault(); sugg.querySelector('li')?.focus(); } if (e.key === 'Escape') sugg.hidden = true; });
-    sugg.addEventListener('click', e => { const li = e.target.closest('li'); if (li) pick(li.dataset.name); });
-    sugg.addEventListener('keydown', e => {
-      const li = e.target.closest('li'); if (!li) return;
-      if (e.key === 'Enter') { e.preventDefault(); pick(li.dataset.name); }
-      if (e.key === 'ArrowDown') { e.preventDefault(); (li.nextElementSibling || li).focus(); }
-      if (e.key === 'ArrowUp') { e.preventDefault(); (li.previousElementSibling || item).focus(); }
-      if (e.key === 'Escape') { sugg.hidden = true; item.focus(); }
-    });
-    root.querySelector('#d-add').addEventListener('submit', async e => {
-      e.preventDefault();
-      const by = root.querySelector('#d-a-by').value.trim();
-      if (by && by !== myName) { myName = by; save(NAME_KEY, by); }
-      const ok = await change({ op: 'add', item: item.value.trim(), qty: root.querySelector('#d-a-qty').value, by, note: root.querySelector('#d-a-note').value.trim() }, `Added ${item.value.trim()}`);
-      if (ok) { item.value = ''; root.querySelector('#d-a-qty').value = 1; root.querySelector('#d-a-note').value = ''; sugg.hidden = true; item.focus(); }
-    });
-    // a pasted spreadsheet: preview the rows, then add them all at once
-    const readDecoSheet = text => {
-      const out = root.querySelector('#d-sheet-out');
-      const rows = parseSheet(text);
-      if (!rows.length) { out.innerHTML = '<p class="note">Paste some cells first.</p>'; return; }
-      const { cols, body } = sheetColumns(rows, h.norm);
-      const add = body.filter(r => r[cols.name]).map(r => ({
-        item: r[cols.name], qty: cols.qty >= 0 ? parseInt(r[cols.qty], 10) || 1 : 1,
-        by: cols.by >= 0 ? r[cols.by] : (myName || ''), note: cols.note >= 0 ? r[cols.note] : '',
-      }));
-      const known = add.filter(r => catalog.has(r.item.toLowerCase())).length;
-      const donorsIn = new Set(add.map(r => r.by).filter(Boolean)).size;
-      out.innerHTML = `<div class="import-preview"><p style="margin:0"><b>${fmt(add.length)}</b> ${add.length === 1 ? 'row' : 'rows'} to add, ${fmt(known)} of them known decorations${donorsIn ? `, from ${donorsIn} ${donorsIn === 1 ? 'donor' : 'donors'}` : ''}.${add.length > 500 ? ' Only the first 500 are added at a time.' : ''}</p>
-        ${add.length ? '<div class="actions"><button class="btn primary" type="button" data-bulk>Add them</button></div>' : ''}</div>`;
-      out.querySelector('[data-bulk]')?.addEventListener('click', async () => {
-        if (await change({ op: 'bulk', rows: add.slice(0, 500) }, `Added ${Math.min(add.length, 500)} rows`)) { out.innerHTML = '<p class="note">Added. Check them in the table below; Recent changes lists the import.</p>'; root.querySelector('#d-sheet').value = ''; }
-      });
-    };
-    root.querySelector('#d-sheet-go').addEventListener('click', () => readDecoSheet(root.querySelector('#d-sheet').value));
-    root.querySelector('#d-file').addEventListener('change', async e => { const f = e.target.files?.[0]; if (f) { const t = await f.text(); root.querySelector('#d-sheet').value = t.slice(0, 50000); readDecoSheet(t); } });
-
-    // the table edits in place, like a spreadsheet: a changed cell saves its row
-    const table = root.querySelector('#d-table');
-    table.addEventListener('change', e => {
-      const r = e.target.closest('.drow'); if (!r) return;
-      change({ op: 'update', row: +r.dataset.row, item: r.querySelector('.d-item').value, qty: r.querySelector('.d-qty').value, by: r.querySelector('.d-by').value, note: r.querySelector('.d-note').value }, 'Saved');
-    });
-    table.addEventListener('click', async e => {
-      const b = e.target.closest('[data-del]'); if (!b) return;
-      const rowId = +b.dataset.del, name = list.rows.find(r => r.id === rowId)?.item || 'row';
-      if (await change({ op: 'delete', row: rowId })) h.toast(`Removed ${name}.`, 'Undo', () => change({ op: 'restore', row: rowId }, `Put back ${name}`));
-    });
-    root.querySelector('#d-hist').addEventListener('click', e => {
-      const b = e.target.closest('[data-restore]'); if (b) change({ op: 'restore', row: +b.dataset.restore }, 'Put back');
-    });
-  }
-
-  draw();
   // other people may be editing too: pick up their changes when you come back to the tab
   const reload = async () => {
-    if (!h.isCurrent() || document.hidden || document.activeElement?.closest?.('#detail input, #detail select')) return;
-    try { list = await api(`/${encodeURIComponent(id)}`); if (h.isCurrent()) { document.getElementById('d-sum').innerHTML = sumHTML(); document.getElementById('d-table').innerHTML = tableHTML(); document.getElementById('d-hist').innerHTML = historyHTML(); } } catch { /* keep what's shown */ }
+    if (!h.isCurrent() || document.hidden || pending.size || document.activeElement?.closest?.('#detail input, #detail textarea')) return;
+    try { list = await api(`/${encodeURIComponent(id)}`); have = new Map(list.rows.map(r => [r.item.toLowerCase(), r.qty])); if (h.isCurrent()) { redraw(); refreshMeta(); } } catch { /* keep what's shown */ }
   };
   document.addEventListener('visibilitychange', reload);
   const timer = setInterval(() => { if (!h.isCurrent()) { clearInterval(timer); document.removeEventListener('visibilitychange', reload); return; } reload(); }, 60000);

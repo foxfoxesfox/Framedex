@@ -84,6 +84,23 @@ export async function onRequest({ request, env, params }) {
     const r = await DB.prepare('INSERT INTO list_rows (list_id, item, qty, by, note, added, updated) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .bind(id, item, qty(b.qty), text(b.by, LIMITS.by) || null, text(b.note, LIMITS.note) || null, now, now).run();
     await DB.batch([log('add', r.meta?.last_row_id ?? null, `${qty(b.qty)}× ${item}`), touch]);
+  } else if (b.op === 'set' || b.op === 'setmany') {
+    // a checklist: one row per item holding how many you have; 0 takes the item off
+    const sets = (b.op === 'set' ? [b] : Array.isArray(b.rows) ? b.rows : [])
+      .map(r => ({ item: text(r?.item, LIMITS.item), qty: Math.min(LIMITS.qty, Math.max(0, parseInt(r?.qty, 10) || 0)) }))
+      .filter(r => r.item).slice(0, 500);
+    if (!sets.length) return fail(400, 'Name the item.');
+    for (const r of sets) {
+      const row = await DB.prepare('SELECT id, qty FROM list_rows WHERE list_id = ? AND deleted IS NULL AND lower(item) = lower(?)').bind(id, r.item).first();
+      if (row && r.qty === 0) await DB.prepare('UPDATE list_rows SET deleted = ?, updated = ? WHERE id = ?').bind(now, now, row.id).run();
+      else if (row) { if (row.qty !== r.qty) await DB.prepare('UPDATE list_rows SET qty = ?, updated = ? WHERE id = ?').bind(r.qty, now, row.id).run(); }
+      else if (r.qty > 0) {
+        const count = await DB.prepare('SELECT COUNT(*) AS n FROM list_rows WHERE list_id = ? AND deleted IS NULL').bind(id).first();
+        if ((count?.n || 0) >= LIMITS.rows) return fail(400, `A list holds up to ${LIMITS.rows} items.`);
+        await DB.prepare('INSERT INTO list_rows (list_id, item, qty, added, updated) VALUES (?, ?, ?, ?, ?)').bind(id, r.item, r.qty, now, now).run();
+      }
+    }
+    await DB.batch([log(b.op === 'set' ? 'set' : 'import', null, b.op === 'set' ? `${sets[0].item}: ${sets[0].qty}` : `${sets.length} items from a spreadsheet`), touch]);
   } else if (b.op === 'bulk') {
     // a pasted spreadsheet: up to 500 rows at once, one history entry
     const rows = (Array.isArray(b.rows) ? b.rows : []).map(r => ({ item: text(r?.item, LIMITS.item), qty: qty(r?.qty), by: text(r?.by, LIMITS.by) || null, note: text(r?.note, LIMITS.note) || null })).filter(r => r.item).slice(0, 500);
