@@ -1,7 +1,7 @@
 // /setup: creates the channels and roles named in config.js and posts the bot's standing messages.
 // Safe to run again: it only adds what's missing and updates its own messages and roles. The only thing it deletes
 // is its own older messages in the channels where those stand.
-import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, LFG_COLOR, MEMBER_ROLE, OFFICER_ROLES, PING_COLOR, PING_ROLES, RANKS, RULES, SITE, START_RANK, TOPICS } from '../config.js';
+import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, LFG_COLOR, MEMBER_ROLE, OFFICER_ROLES, PING_COLOR, PING_ROLES, RANKS, READ_ONLY, RULES, SITE, START_RANK, TOPICS } from '../config.js';
 import { norm } from './framedex.js';
 import { EPHEMERAL, fit, getApp, getSetup, isAdmin, rest as send } from './discord.js';
 import { PICKS, reactionPath } from './picks.js';
@@ -9,6 +9,7 @@ import { span } from './ranks.js';
 
 const MAX = 45; // the free plan allows 50 requests per run
 const VIEW = 1 << 10, SEND = 1 << 11, EMBED = 1 << 14, MANAGE_CHANNELS = 1n << 4n;
+const WRITE = 1n << 11n | 1n << 35n | 1n << 36n | 1n << 38n; // messages, new threads, and messages in threads
 const say = content => ({ content, flags: EPHEMERAL });
 const button = (custom_id, label, style = 2) => ({ type: 2, custom_id, label, style });
 // Discord allows five buttons in a row
@@ -33,6 +34,22 @@ export const joinPanel = () => ({
   components: rows([button('join:apply', 'Apply to join', 3)]),
 });
 
+export const infoPanel = () => ({
+  embeds: [{ title: 'Framedex', url: SITE, color: 0xb78cff, description: [
+    'Our Warframe website',
+    '',
+    `**[Items](${SITE}/#/)** · how to get them, drops, prices`,
+    `**[Live now](${SITE}/#/live)** · what’s on in the game`,
+    `**[Farm now](${SITE}/#/farm)** · best relics to open`,
+    `**[Wishlist](${SITE}/#/wishlist)** · keep track of what you want`,
+    '',
+    '**Other links**',
+    '[Warframe Wiki](https://wiki.warframe.com) · official wiki',
+    '[warframe.market](https://warframe.market) · player trading',
+  ].join('\n') }],
+  components: rows([{ type: 2, style: 5, label: 'Open Framedex', url: SITE }]),
+});
+
 // topics that earlier versions wrote, which may be replaced. Any other topic was written by a person and stays
 const OLD_TOPICS = new Set(['Choose which alerts ping you', 'Limited-time alerts, and invasions with rare rewards', 'What Baro Ki’Teer sells, and when he’s back', 'Today’s Sortie and what it can give', 'This week’s Archon Hunt and its shard',
   'What you can do once a week: Teshin, the Circuit, Archimedeas and Nightwave', 'Day and night on the Plains of Eidolon, and the other open worlds', 'Every open Void Fissure, always up to date', 'Choose which squads you’re pinged for', 'Find people to play with', 'How to rank up in the clan']);
@@ -42,8 +59,8 @@ export async function buildServer(i, env) {
   if (i.app_permissions && !(BigInt(i.app_permissions) & (MANAGE_CHANNELS | 8n))) {
     return say('I need one more permission to create channels. In Server Settings → Roles, open my role, turn on **Manage Channels** and save. Then run `/setup` again. You can turn it off afterwards.');
   }
-  // counts what this run sends. It starts at 15 for the two look-ups of the server and the four standing messages
-  let used = 15;
+  // counts what this run sends. It starts at 17 for the two look-ups of the server and the five standing messages
+  let used = 17;
   const rest = (...args) => { used++; return send(...args); };
   const { guild } = await getSetup(env, true, true), app = await getApp(env);
   const [channels, roles] = await Promise.all([rest(env, 'GET', `/guilds/${guild}/channels`), rest(env, 'GET', `/guilds/${guild}/roles`)]);
@@ -121,15 +138,15 @@ export async function buildServer(i, env) {
 
   if (!channel(CHANNELS.lfg)) problems.push(`I can’t see #${CHANNELS.lfg}. Open its settings → Permissions, add my role, and allow **View Channel**, **Send Messages** and **Embed Links**. If it doesn’t exist yet, create it first. Then run \`/setup\` again.`);
 
-  // the rank guide sits with #welcome: everyone reads it, only the bot writes
-  if (!channel(CHANNELS.ranks)) {
+  // the links and the rank guide sit with #welcome: everyone reads them, only the bot writes
+  for (const name of [CHANNELS.info, CHANNELS.ranks].filter(n => !channel(n))) {
     try {
-      const c = await rest(env, 'POST', `/guilds/${guild}/channels`, { name: CHANNELS.ranks, type: 0, parent_id: channel(CHANNELS.welcome)?.parent_id || undefined, permission_overwrites: [everyone(SEND), me] });
+      const c = await rest(env, 'POST', `/guilds/${guild}/channels`, { name, type: 0, parent_id: channel(CHANNELS.welcome)?.parent_id || undefined, permission_overwrites: [everyone(SEND), me] });
       channels.push(c);
-      made.push(`#${CHANNELS.ranks}`);
+      made.push(`#${name}`);
     } catch (err) {
       // 403: a category where the bot may not write, like the one #welcome is in
-      problems.push(err.status !== 403 ? `#${CHANNELS.ranks}: ${err.message}` : `I’m not allowed to add #${CHANNELS.ranks} next to #${CHANNELS.welcome}. Right-click #${CHANNELS.welcome} → **Duplicate Channel**, name it ${CHANNELS.ranks}, and run \`/setup\` again.`);
+      problems.push(err.status !== 403 ? `#${name}: ${err.message}` : `I’m not allowed to add #${name} next to #${CHANNELS.welcome}. Right-click #${CHANNELS.welcome} → **Duplicate Channel**, name it ${name}, and run \`/setup\` again.`);
     }
   }
 
@@ -139,7 +156,7 @@ export async function buildServer(i, env) {
 
   const setup = await getSetup(env, true, true), panels = (await env.KV.get('panels', 'json')) || {};
   const reactions = {};
-  for (const [key, id, message] of [['join', setup.channels.welcome, joinPanel()], ['lfg', setup.channels.lfgRoles, lfgPanel()], ['alerts', setup.channels.alertsSetup, alertsPanel()], ['ranks', setup.channels.ranks, ranksPanel()]]) {
+  for (const [key, id, message] of [['join', setup.channels.welcome, joinPanel()], ['lfg', setup.channels.lfgRoles, lfgPanel()], ['alerts', setup.channels.alertsSetup, alertsPanel()], ['ranks', setup.channels.ranks, ranksPanel()], ['info', setup.channels.info, infoPanel()]]) {
     if (id) await step(`Message in <#${id}>`, async () => {
       try { [panels[key], reactions[key]] = await post(env, id, panels[key], message); } catch (err) {
         if (err.status !== 403) throw err; // a read-only channel, like #welcome: an admin has to let the bot in
@@ -174,6 +191,27 @@ export async function buildServer(i, env) {
     for (const path of old.slice(0, 10)) await step('Old message', async () => { await rest(env, 'DELETE', path); gone++; });
     if (gone) made.push(`a clean-up of ${gone} old ${gone === 1 ? 'message' : 'messages'}`);
     if (old.length > 10) problems.push('There are more old messages of mine. Run `/setup` again to remove them.');
+
+    // reading only: what a newcomer or a member could still write there is closed for everyone. Roles that are allowed to write there still can
+    const mask = r => BigInt(r?.permissions || 0) | BigInt(roles.find(x => x.id === guild)?.permissions || 0);
+    const myRole = roles.find(r => r.tags?.bot_id === app.id)?.id;
+    let locked = 0;
+    for (const [name, c] of READ_ONLY.map(n => [n, channel(n)]).filter(([, c]) => c)) {
+      const on = id => c.permission_overwrites?.find(o => o.id === id), all = on(guild), theirs = on(member?.id);
+      const after = (can, o) => (can & ~BigInt(o?.deny || 0)) | BigInt(o?.allow || 0);
+      const open = (after(mask(), all) | after(after(mask(member), all), theirs)) & WRITE;
+      if (!open) continue;
+      if (used >= MAX - 3) { problems.push('Run `/setup` once more to close the rest of the read-only channels.'); break; }
+      // closing it for everyone must not shut the bot out of a channel it posts in
+      const mine = [on(app.id), on(myRole)].some(o => BigInt(o?.allow || 0) & BigInt(SEND));
+      if (open & BigInt(SEND) && !mine && Object.values(CHANNELS).includes(name)) { problems.push(`Members can write in <#${c.id}>. Open its settings → Permissions, allow **Send Messages** for my role and turn it off for @everyone.`); continue; }
+      try {
+        await rest(env, 'PUT', `/channels/${c.id}/permissions/${guild}`, { type: 0, allow: String(BigInt(all?.allow || 0) & ~WRITE), deny: String(BigInt(all?.deny || 0) | open) });
+        if (BigInt(theirs?.allow || 0) & WRITE) await rest(env, 'PUT', `/channels/${c.id}/permissions/${member.id}`, { type: 0, allow: String(BigInt(theirs.allow) & ~WRITE), deny: String(theirs.deny || 0) });
+        locked++;
+      } catch (err) { problems.push(err.status === 403 ? `Members can still write in <#${c.id}>, and I’m not allowed to change that. Open its settings → Permissions → @everyone and turn off **Send Messages** and the thread permissions.` : `Permissions of <#${c.id}>: ${err.message}`); }
+    }
+    if (locked) made.push(`${locked} ${locked === 1 ? 'channel' : 'channels'} set to reading only`);
 
     // topics, for channels without one of their own. In a category where the bot may not manage channels it leaves them as they are
     let topics = 0;

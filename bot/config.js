@@ -18,8 +18,11 @@ export const CHANNELS = {
   lfg: 'lfg', // where everyone looks for a squad, and where /lfg posts
   welcome: 'welcome', // where newcomers read the rules and apply
   ranks: 'ranks', // the guide to ranking up
+  info: 'info', // links to the website
   applications: 'applications', // where Officers approve or reject them
 };
+// channels that are only for reading: the bot and admins write there. /setup closes them for everyone else
+export const READ_ONLY = [...Object.entries(CHANNELS).filter(([key]) => !['lfg', 'applications'].includes(key)).map(([, name]) => name), 'announcements'];
 // what each channel is for: /help lists them, and /setup makes them the channels' topics (it leaves a topic someone wrote alone)
 export const TOPICS = {
   alertsSetup: 'Choose your pings',
@@ -32,6 +35,7 @@ export const TOPICS = {
   baro: 'Baro’s stock and next visit',
   fissures: 'Open Void Fissures',
   worlds: 'Day and night cycles',
+  info: 'Website and links',
   lfgRoles: 'Choose your squads',
   lfg: 'Find a squad',
   ranks: 'How to rank up',

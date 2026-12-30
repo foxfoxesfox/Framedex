@@ -203,7 +203,7 @@ test('/setup builds what’s missing from the server as it is today, and running
   const start = w.calls.length, r = await run();
   assert.match(r.content, /Only @mentions/);
   w.notify = 1;
-  assert.ok(w.calls.length - start < 45, `${w.calls.length - start} requests; the free plan allows 50`);
+  assert.ok(w.calls.length - start < 48, `${w.calls.length - start} requests; the free plan allows 50`);
   assert.ok(r.private && /renamed from #sortie-archon/.test(r.content) && /#weeklies \(renamed from #weekly-reset\)/.test(r.content), r.content);
   assert.equal(w.channels.weeklies, '970000000000000006');
   assert.equal(w.topics['970000000000000006'], TOPICS.weekly, 'the bot’s own old topic goes with it');
@@ -291,6 +291,49 @@ test('/setup builds what’s missing from the server as it is today, and running
   assert.deepEqual(['780', '781', '782'].map(id => w.messages.has(id)), [true, true, true]);
   assert.equal(w.posts('lfg-roles').length, 2, 'the panel and the other person’s message');
   assert.equal(w.posts('welcome').length, 2);
+});
+
+test('/setup leaves members reading only where the bot posts', async t => {
+  const shared = globalThis.fetch;
+  t.after(() => { globalThis.fetch = shared; });
+  const w = world(), e = env(new KV()), VIEW = 1n << 10n, SEND = 1n << 11n, THREADS = 1n << 35n | 1n << 36n | 1n << 38n, bot = '960000000000000001';
+  const run = () => send(worker, w, e, { ...command('setup', [], { ...member(), permissions: '8' }), app_permissions: '16' });
+  w.roles.push({ id: ID.guild, name: '@everyone', position: 0, permissions: String(VIEW | SEND | THREADS) }, { id: bot, name: 'Framedex Assistant', position: 60, tags: { bot_id: ID.app } });
+  for (const r of w.roles) r.color = 1;
+  w.channels.announcements = '970000000000000009';
+  const allow = (id, yes, no = 0n) => ({ id, type: 0, allow: String(yes), deny: String(no) });
+  for (const id of Object.values(w.channels)) w.perms[id] = [allow(ID.guild, 0n, VIEW), allow(ROLE.Member, VIEW), allow(bot, VIEW | SEND)];
+  w.perms[CH.sortie] = [allow(ID.guild, 0n, SEND), allow(ROLE.Member, VIEW | SEND), allow(ID.officer, VIEW | SEND), allow(bot, SEND)];
+  w.perms[CH.baro] = []; // the bot writes there only because everyone may
+  const can = (id, ...names) => {
+    const on = who => w.perms[id].find(o => o.id === who), at = (p, os) => (p & ~os.reduce((n, o) => n | BigInt(o.deny), 0n)) | os.reduce((n, o) => n | BigInt(o.allow), 0n);
+    return at(at(VIEW | SEND | THREADS, [on(ID.guild)].filter(Boolean)), names.map(n => on(ROLE[n] || n)).filter(Boolean));
+  };
+  w.fail = (method, path) => (path.startsWith(`/channels/${CH.ranks}/permissions`) ? 403 : 0);
+  const from = w.calls.length;
+  let r = await run();
+  assert.ok(w.calls.length - from < 50, `${w.calls.length - from} requests`);
+  for (let n = 0; n < 3 && /once more/.test(r.content); n++) r = await run();
+  assert.match(r.content, new RegExp(`Members can write in <#${CH.baro}>[^\\n]*for my role`), 'it doesn’t lock itself out');
+  assert.match(r.content, new RegExp(`still write in <#${CH.ranks}>`));
+  for (const name of ['info', 'welcome', 'announcements', 'sortie', 'dailies', 'alerts-setup', 'lfg-roles', 'fissures']) {
+    const id = w.channels[name];
+    assert.equal(can(id, 'Member') & (SEND | THREADS), 0n, `#${name}: members only read`);
+    assert.equal(can(id) & (SEND | THREADS), 0n, `#${name}: so do newcomers`);
+    assert.ok(can(id, 'Member') & VIEW, `#${name}: and they still see it`);
+    if (name !== 'announcements') assert.ok(can(id, bot) & SEND, `#${name}: the bot can post`);
+  }
+  assert.ok(can(CH.sortie, 'Member', ID.officer) & SEND, 'a role allowed by hand keeps writing');
+  assert.ok(can(CH.lfg, 'Member') & SEND, 'people talk in #lfg');
+  w.fail = null;
+  w.perms[CH.baro] = [allow(bot, VIEW | SEND)];
+  await run();
+  const writes = w.calls.filter(c => c.path.includes('/permissions/')).length;
+  r = await run();
+  assert.match(r.content, /already there/);
+  assert.doesNotMatch(r.content, /write in/);
+  assert.equal(w.calls.filter(c => c.path.includes('/permissions/')).length, writes, 'nothing left to change');
+  assert.match(all(w.posts('info')[0]), /wf\.foxesvx\.dev\/#\/live[\s\S]*Open Framedex/);
 });
 
 test('/wish keeps a list per person', async () => {

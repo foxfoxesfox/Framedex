@@ -84,6 +84,8 @@ Alerts are silent by default. People who want a ping react with that alert's emo
 
 Newcomers get Guest within 5 minutes of joining, and Trailblazer when they're approved. After 6 months in the server the bot asks in #applications whether to make someone Ranger, after 1 year Memokeeper, 2 years Navigator and 3 years Pathstrider. An Aeon or Emanator looks at their contributions and clicks **Promote** or **Not yet** (it asks again after 30 days). The rank in Warframe has to be changed by hand. The bot never moves anyone down. To put someone on hold, give them Guest. #ranks explains all this to members; `/setup` posts it. The names, colours, times and the list of contributions are in `bot/config.js`.
 
+**Reading only.** #info has the links to the website. There, and in #welcome, #announcements, #ranks, #alerts-setup, #lfg-roles and the alert channels, members can only read and react: `/setup` turns off writing and threads for @everyone. Admins, and roles that are allowed to write in those channels, still can. The list is `READ_ONLY` in `bot/config.js`.
+
 Channel names and topics, role names, squad types, the rules and how often it pings are in `bot/config.js`.
 
 ### Set it up

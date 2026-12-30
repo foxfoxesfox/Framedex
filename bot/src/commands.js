@@ -199,7 +199,7 @@ export async function baro() {
 // ---------- finding your way ----------
 const now = async env => { const [ws, setup] = await Promise.all([world(), getSetup(env)]); return { embeds: [nowEmbed(ws, channelRef(setup))] }; };
 export function helpEmbed(setup) {
-  const squads = ['lfgRoles', 'lfg', 'ranks'], about = keys => fit(keys.map(k => `${setup.channels[k] ? `<#${setup.channels[k]}>` : `#${CHANNELS[k]}`} · ${TOPICS[k]}`));
+  const squads = ['info', 'lfgRoles', 'lfg', 'ranks'], about = keys => fit(keys.map(k => `${setup.channels[k] ? `<#${setup.channels[k]}>` : `#${CHANNELS[k]}`} · ${TOPICS[k]}`));
   return { title: 'Channels and commands', url: SITE, color: VIOLET, fields: [
     { name: 'Alerts', value: about(Object.keys(TOPICS).filter(k => !squads.includes(k))) },
     { name: 'Clan', value: about(squads) },
