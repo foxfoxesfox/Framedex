@@ -45,7 +45,7 @@ The Trackers page has two tabs. **Mastery** saves on each visitor's device and n
 
 The tables create themselves on first use. Until the binding exists, the Dojo tab says shared lists aren't switched on yet. Locally, `npm run dev` keeps lists in `.wrangler/dev-lists.sqlite`.
 
-`/api/profile?n=<in-game name>` reads a player's public Warframe profile (the game's View Profile data) for the mastery tracker's import. It needs no setup.
+The mastery tracker can import a player's public Warframe profile (the game's View Profile data). Warframe's server refuses requests from Cloudflare (403) and sends no CORS headers, so the page opens `content.warframe.com/dynamic/getProfileViewingData.php?n=<name>` in a new tab and the player pastes it back. It's read in the browser; nothing goes through the site's server.
 
 ### Prices: refreshed daily by a GitHub Action
 

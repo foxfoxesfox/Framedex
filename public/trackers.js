@@ -139,10 +139,16 @@ function renderMastery(h, head) {
     <div class="card"><h2>Fill it in for me</h2>
       <p style="margin-top:0">Two ways to tick what you’ve already done. Both only add ticks, never remove them, and you can undo.</p>
       <div class="label" style="margin-top:0">From your Warframe profile</div>
-      <form class="track-new" id="m-prof" autocomplete="off">
-        <input id="m-ign" maxlength="40" placeholder="Your in-game name" aria-label="Your in-game name" value="${esc(load('framedex.ign', ''))}" required>
-        <button class="btn primary" type="submit">Look it up</button></form>
-      <p class="note">Reads your public profile, the same one the game shows under View Profile. Anything with mastery XP counts as owned, and anything at max rank as mastered. Items you’ve since sold still count as owned.</p>
+      <ol class="steps">
+        <li><span>Type your in-game name and open your profile data. It opens Warframe’s own page in a new tab.</span>
+          <form class="track-new" id="m-prof" autocomplete="off">
+            <input id="m-ign" maxlength="40" placeholder="Your in-game name" aria-label="Your in-game name" value="${esc(load('framedex.ign', ''))}" required>
+            <button class="btn primary" type="submit">${icon('external')} Open my profile data</button></form></li>
+        <li><span>On that page, select everything (Ctrl+A), copy it, and paste it here. If you see a formatted view, pick <b>Raw Data</b> first.</span>
+          <textarea id="m-prof-json" class="sheet-in" rows="3" spellcheck="false" placeholder="{&quot;Results&quot;:[{&quot;DisplayName&quot;: …" aria-label="Pasted profile data"></textarea>
+          <div class="actions"><button class="btn" type="button" id="m-prof-go">Read it</button></div></li>
+      </ol>
+      <p class="note">This is your public profile, the same data the game shows under View Profile. Warframe’s server won’t answer other websites, so your browser fetches it and this page reads it on your device. Anything with mastery XP counts as owned, and anything at max rank as mastered. Items you’ve since sold still count as owned. Easiest on a computer.</p>
       <div id="m-prof-out" role="status"></div>
       <div class="label">From a spreadsheet</div>
       <p class="note" style="margin-top:0">Copy the cells from Google Sheets or Excel and paste them here, or open a .csv file. A column of item names is enough; columns called Mastered, Owned, Rank or Notes are picked up too.</p>
@@ -211,15 +217,27 @@ function renderMastery(h, head) {
     out.querySelector('[data-apply]')?.addEventListener('click', () => apply(changes, label));
   };
 
-  root.querySelector('#m-prof').addEventListener('submit', async e => {
+  // step 1: open Warframe's profile page for that name in a new tab (it refuses requests from other sites, so the
+  // visitor's own browser has to open it)
+  root.querySelector('#m-prof').addEventListener('submit', e => {
     e.preventDefault();
-    const name = root.querySelector('#m-ign').value.trim(), out = root.querySelector('#m-prof-out');
+    const name = root.querySelector('#m-ign').value.trim();
     save('framedex.ign', name);
-    out.innerHTML = '<p class="muted">Looking up your profile…</p>';
+    window.open(`https://content.warframe.com/dynamic/getProfileViewingData.php?n=${encodeURIComponent(name)}`, '_blank', 'noopener');
+    root.querySelector('#m-prof-json').focus();
+  });
+  // step 2: read what they pasted: the profile's XP list, matched by the game's internal item names
+  root.querySelector('#m-prof-go').addEventListener('click', () => {
+    const out = root.querySelector('#m-prof-out');
     try {
-      const r = await fetch(`/api/profile?n=${encodeURIComponent(name)}`);
-      const p = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(p.error || `HTTP ${r.status}`);
+      const raw = root.querySelector('#m-prof-json').value.trim();
+      if (!raw) throw new Error('Paste the text from your profile page first.');
+      let data;
+      try { data = JSON.parse(raw); } catch { throw new Error('That doesn’t look like the whole profile page. Select everything on it (Ctrl+A) and copy again.'); }
+      const prof = data?.Results?.[0];
+      const list = prof?.LoadOutInventory?.XPInfo;
+      if (!Array.isArray(list)) throw new Error('That profile has no item list. It may be set to private in the game’s privacy settings.');
+      const p = { name: prof.DisplayName || root.querySelector('#m-ign').value.trim(), mr: typeof prof.PlayerLevel === 'number' ? prof.PlayerLevel : null, xp: list.filter(x => x?.ItemType && typeof x.XP === 'number').map(x => [x.ItemType, x.XP]) };
       const changes = [], unknown = [];
       for (const [type, xp] of p.xp) {
         const it = byUnique.get(type);
@@ -229,7 +247,7 @@ function renderMastery(h, head) {
       // one item can appear under two internal names (a Kitgun chamber built as a primary and a secondary): keep the best
       const best = new Map();
       for (const c of changes) { const b = best.get(c[0]); if (!b || c[2] > b[2]) best.set(c[0], c); }
-      preview(out, [...best.values()], [`Found ${p.name}${p.mr != null ? `, Mastery Rank ${p.mr}` : ''}.`, `${fmt(best.size)} of the tracker’s items have mastery XP.`, unknown.length ? `${fmt(unknown.length)} other entries were skipped: parts, the Operator, or things this tracker doesn’t list.` : ''], 'From your profile');
+      preview(out, [...best.values()], [`Found ${p.name}${p.mr != null ? `, Mastery Rank ${p.mr}` : ''}.`, `${fmt(best.size)} of the tracker’s items have mastery XP.`, unknown.length ? `${fmt(unknown.length)} other ${unknown.length === 1 ? 'entry was' : 'entries were'} skipped: parts, the Operator, or things this tracker doesn’t list.` : ''], 'From your profile');
     } catch (err) { out.innerHTML = `<p class="note">${esc(err.message)}</p>`; }
   });
 

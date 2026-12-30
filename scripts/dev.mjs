@@ -9,8 +9,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { onRequest as live } from '../functions/api/live.js';
 import { onRequest as price } from '../functions/api/price/[slug].js';
 import { onRequest as lists } from '../functions/api/lists/[[path]].js';
-import { onRequest as profile } from '../functions/api/profile.js';
-
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
 // a stand-in for Cloudflare D1 (the shared lists' database), kept in .wrangler/ which git ignores
@@ -30,9 +28,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 
 // mirrors Cloudflare Pages file-based routing for the functions
 function apiRoute(path) {
-  if (path === '/api/live') return [live, {}];
-  if (path === '/api/profile') return [profile, {}];
-  const m = path.match(/^\/api\/price\/([^/]+)$/);
+  if (path === '/api/live') return [live, {}];  const m = path.match(/^\/api\/price\/([^/]+)$/);
   if (m) return [price, { slug: decodeURIComponent(m[1]) }];
   const l = path.match(/^\/api\/lists(?:\/(.*))?$/);
   if (l) return [lists, { path: (l[1] || '').split('/').filter(Boolean).map(decodeURIComponent) }];
