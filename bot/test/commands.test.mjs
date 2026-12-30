@@ -70,7 +70,7 @@ test('/help and /now, only for the person who asked', async () => {
   const help = await ask(command('help'));
   assert.ok(help.private);
   for (const key of Object.keys(TOPICS)) assert.ok(all(help).includes(`<#${CH[CHANNELS[key]]}>`), key);
-  for (const c of COMMANDS) assert.equal(all(help).includes(`\`/${c.name}\` · `), !['help', 'setup'].includes(c.name), c.name);
+  for (const c of COMMANDS) assert.equal(all(help).includes(`\`/${c.name}\` · `), !['help', 'setup', 'staff'].includes(c.name), c.name);
   const now = await ask(command('now'));
   assert.ok(now.private);
   assert.match(all(now), /Sortie\*\* · General Sargas Ruk[\s\S]*Baro\*\* · .*arrives[\s\S]*Amber shard, ends[\s\S]*Plains of Eidolon\*\* · Day/);
@@ -232,8 +232,9 @@ test('/setup builds what’s missing from the server as it is today, and running
   assert.deepEqual(w.posts('lfg-roles')[0].components, [], 'no buttons');
   assert.equal(get('alerts-setup').parent_id, w.parent);
   const guide = w.posts('ranks')[0].embeds[0].description;
-  assert.match(guide, /\*\*Guest\*\* · not approved yet[\s\S]*\*\*Ranger\*\* · 6 months[\s\S]*\*\*Memokeeper\*\* · 1 year\n[\s\S]*\*\*Navigator\*\* · 2 years[\s\S]*\*\*Pathstrider\*\* · 3 years\n[\s\S]*Ranger to Pathstrider are a title and a name colour\. They don’t unlock anything[\s\S]*\*\*Staff\*\*\n\*\*Arbiter\*\* · moderator, 1 year or more\n\*\*Emanator\*\* · admin, 2 years or more\n\*\*Aeon\*\* · leader\nWe’re not looking for new staff/);
-  assert.match(all(w.posts('ranks')[0].components), /rank:me.*My rank.*rank:apply.*Apply for promotion/);
+  assert.match(guide, /\*\*Guest\*\* · not approved yet[\s\S]*\*\*Ranger\*\* · 6 months[\s\S]*\*\*Memokeeper\*\* · 1 year\n[\s\S]*\*\*Navigator\*\* · 2 years[\s\S]*\*\*Pathstrider\*\* · 3 years\n[\s\S]*All ranks besides staff are purely cosmetic\.[\s\S]*\*\*Staff\*\*\n\*\*Arbiter\*\* · moderator, 1 year or more\n\*\*Emanator\*\* · admin, 2 years or more\n\*\*Aeon\*\* · leader\nWe’re not looking for new staff/);
+  assert.match(all(w.posts('ranks')[0].components), /rank:me.*My rank and days.*rank:apply.*Apply for promotion/);
+  assert.doesNotMatch(all(w.posts('ranks')[0].components), /staff/, 'staff applications start out closed');
   assert.match(guide, /Time counts from the day you joined this Discord server/);
   assert.deepEqual(get('ranks').permission_overwrites.map(o => [o.id, o.allow, o.deny]), [[ID.guild, '0', '2048'], [ID.app, '19456', '0']], 'everyone reads, only the bot writes');
   assert.match(all(w.posts('welcome')[0]), /\*\*Rules\*\*[\s\S]*You start as Guest[\s\S]*Apply to join/);

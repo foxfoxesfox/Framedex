@@ -1,6 +1,6 @@
 // Ranks: newcomers start as Guest, and when a member has been in the server long enough for the next rank,
 // the bot tells them they can apply for it. An officer decides: the bot never does that by itself, and never moves anyone down.
-import { CHANNELS, GUEST_ROLE, MEMBER_ROLE, OFFICER_ROLES, RANKS, RANK_ASK_DAYS, STAFF_NOTE, START_RANK } from '../config.js';
+import { CHANNELS, GUEST_ROLE, MEMBER_ROLE, OFFICER_ROLES, RANKS, RANK_ASK_DAYS, START_RANK } from '../config.js';
 import { EPHEMERAL, dm, getSetup, isOfficer, rest, ts } from './discord.js';
 
 const DAY = 86_400_000, GREEN = 0x8be04e, GREY = 0x57506e;
@@ -8,13 +8,14 @@ const button = (custom_id, label, style) => ({ type: 2, custom_id, label, style 
 const buttons = (user, rank, refused) => [{ type: 1, components: [button(`rank:yes:${user}:${rank}`, refused ? 'Promote after all' : 'Promote', 3), ...(refused ? [] : [button(`rank:no:${user}:${rank}`, 'Not yet', 2)])] }];
 
 export const span = months => (months % 12 ? `${months} months` : months === 12 ? '1 year' : `${months / 12} years`);
-function since(joined, months) {
+export function since(joined, months) {
   const d = new Date(joined);
   d.setUTCMonth(d.getUTCMonth() + months);
   return d;
 }
 // RANKS runs from high to low, so the first match is someone's highest rank (-1: none)
-const rankOf = (has, roles) => RANKS.findIndex(r => roles[r.name] && has.includes(roles[r.name]));
+export const rankOf = (has, roles) => RANKS.findIndex(r => roles[r.name] && has.includes(roles[r.name]));
+export const stay = joined => `Days in the server: **${Math.floor((Date.now() - new Date(joined)) / DAY)}**, since ${ts(joined, 'D')}`;
 const PERK = 'a new title and name colour';
 const nextAfter = now => RANKS.slice(0, now).findLast(r => r.months); // one step at a time
 // their roles can't be tagged by everyone, so not by the bot either: it pings the officers by name
@@ -74,7 +75,7 @@ function standing({ roles: has, joined_at }, { roles, channels }) {
   const now = rankOf(has, roles), next = nextAfter(now === -1 ? RANKS.length : now);
   const you = `You’re **${RANKS[now]?.name}**`;
   if (RANKS[now]?.staff) return { no: `${you}. There’s nothing to apply for.` };
-  if (now !== -1 && !next) return { no: `${you}. The ranks above are staff. ${STAFF_NOTE}` };
+  if (now !== -1 && !next) return { no: `${you}. The ranks above are staff.` };
   if (!has.includes(roles[MEMBER_ROLE]) || has.includes(roles[GUEST_ROLE])) return { no: `You’re **${GUEST_ROLE}**. Apply to join in ${channels.welcome ? `<#${channels.welcome}>` : `#${CHANNELS.welcome}`} to open the clan channels.` };
   if (now === -1) return { no: 'You don’t have a rank yet. Try again in a few minutes.' };
   const at = since(joined_at, next.months);
@@ -88,10 +89,10 @@ async function blocked(env, user) {
   return note ? `You can apply again ${ts(Number(note))}.` : null;
 }
 
-// the other button in #ranks: only tells, never applies
+// the other button in #ranks: someone's rank, what's next and how long they've been here. It never applies
 export async function myRank(i, env) {
   const at = standing(i.member, await getSetup(env)), wait = !at.no && (await blocked(env, i.member.user.id));
-  return { type: 4, data: say(at.no || `${at.you}. ${wait || `You can apply for **${at.next.name}** now, ${PERK}.`}`) };
+  return { type: 4, data: say(`${at.no || `${at.you}. ${wait || `You can apply for **${at.next.name}** now, ${PERK}.`}`}\n${stay(i.member.joined_at)}`) };
 }
 
 // the button in #ranks, or in the bot's private message. That one only says who clicked, so the rest is looked up

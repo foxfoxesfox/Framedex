@@ -1,11 +1,12 @@
 // /setup: creates the channels and roles named in config.js and posts the bot's standing messages.
 // Safe to run again: it only adds what's missing and updates its own messages and roles. The only thing it deletes
 // is its own older messages in the channels where those stand.
-import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, LFG_COLOR, MEMBER_ROLE, OFFICER_ROLES, PING_COLOR, PING_ROLES, RANKS, READ_ONLY, RULES, SITE, STAFF_NOTE, START_RANK, TOPICS } from '../config.js';
+import { CHANNELS, CONTRIBUTIONS, GUEST_ROLE, LFG, LFG_COLOR, MEMBER_ROLE, OFFICER_ROLES, PING_COLOR, PING_ROLES, RANKS, READ_ONLY, RULES, SITE, STAFF_NOTES, START_RANK, TOPICS } from '../config.js';
 import { norm } from './framedex.js';
 import { EPHEMERAL, fit, getApp, getSetup, isAdmin, rest as send } from './discord.js';
 import { PICKS, reactionPath } from './picks.js';
 import { span } from './ranks.js';
+import { staffOpen } from './staff.js';
 
 const MAX = 45; // the free plan allows 50 requests per run
 const VIEW = 1 << 10, SEND = 1 << 11, EMBED = 1 << 14, MANAGE_CHANNELS = 1n << 4n;
@@ -25,17 +26,16 @@ const alertsPanel = () => ({
   components: [],
 });
 // lowest rank first, the way people climb them
-const howTo = r => r.staff || (r.name === GUEST_ROLE ? 'not approved yet' : r.name === START_RANK ? 'approved, opens the clan channels' : span(r.months));
-const timed = RANKS.filter(r => r.months);
+const howTo = r => (r.staff ? r.staff.what + (r.staff.months ? `, ${span(r.staff.months)} or more` : '') : r.name === GUEST_ROLE ? 'not approved yet' : r.name === START_RANK ? 'approved, opens the clan channels' : span(r.months));
 const rankList = staff => RANKS.filter(r => !!r.staff === staff).toReversed().map(r => `**${r.name}** · ${howTo(r)}`).join('\n');
-export const ranksPanel = () => ({
+export const ranksPanel = open => ({
   embeds: [{ title: 'Ranks', color: RANKS[0].color, description: [
-    rankList(false), `\n${timed.at(-1).name} to ${timed[0].name} are a title and a name colour. They don’t unlock anything.`,
-    `\n**Staff**\n${rankList(true)}\n${STAFF_NOTE}`,
+    rankList(false), '\nAll ranks besides staff are purely cosmetic.',
+    `\n**Staff**\n${rankList(true)}\n${open ? STAFF_NOTES.open : STAFF_NOTES.closed}`,
     `\n**Contributions count too**\n${CONTRIBUTIONS.map(c => `- ${c}`).join('\n')}`,
     '\nTime counts from the day you joined this Discord server. Leaving resets it.\nYou’ll get a DM when you can apply. An officer decides.',
   ].join('\n') }],
-  components: rows([button('rank:me', 'My rank', 1), button('rank:apply', 'Apply for promotion', 3)]),
+  components: rows([button('rank:me', 'My rank and days', 1), button('rank:apply', 'Apply for promotion', 3), ...(open ? [button('staff:apply', 'Apply for staff')] : [])]),
 });
 export const joinPanel = () => ({
   embeds: [{ title: 'Planarcadia', color: 0xff3d8b, description: `**Rules**\n${RULES.map((r, n) => `${n + 1}. ${r}`).join('\n')}\n\nYou start as ${GUEST_ROLE}. Apply with your Warframe name to become ${START_RANK}, which opens the clan channels. You’ll get a DM once an officer decides.\n\n[Framedex](${SITE}), our Warframe wiki` }],
@@ -164,7 +164,7 @@ export async function buildServer(i, env) {
 
   const setup = await getSetup(env, true, true), panels = (await env.KV.get('panels', 'json')) || {};
   const reactions = {};
-  for (const [key, id, message] of [['join', setup.channels.welcome, joinPanel()], ['lfg', setup.channels.lfgRoles, lfgPanel()], ['alerts', setup.channels.alertsSetup, alertsPanel()], ['ranks', setup.channels.ranks, ranksPanel()], ['info', setup.channels.info, infoPanel()]]) {
+  for (const [key, id, message] of [['join', setup.channels.welcome, joinPanel()], ['lfg', setup.channels.lfgRoles, lfgPanel()], ['alerts', setup.channels.alertsSetup, alertsPanel()], ['ranks', setup.channels.ranks, ranksPanel(await staffOpen(env))], ['info', setup.channels.info, infoPanel()]]) {
     if (id) await step(`Message in <#${id}>`, async () => {
       try { [panels[key], reactions[key]] = await post(env, id, panels[key], message); } catch (err) {
         if (err.status !== 403) throw err; // a read-only channel, like #welcome: an admin has to let the bot in
@@ -244,6 +244,17 @@ export async function buildServer(i, env) {
     made.length ? `**Done:** ${made.join(', ')}` : 'Everything was already there.',
     ...(problems.length ? ['', '**Still to do**', ...problems.map(p => `- ${p}`)] : ['Nothing left to do.']),
   ], 1900));
+}
+
+// /staff: opens or closes the staff applications, and changes #ranks to match
+export async function staffSwitch(open, i, env) {
+  if (!isAdmin(i.member)) return say('Only server admins can do this.');
+  const { channels } = await getSetup(env), panels = (await env.KV.get('panels', 'json')) || {};
+  if (!channels.ranks) return say(`I can’t see #${CHANNELS.ranks}. Run \`/setup\` first.`);
+  [panels.ranks] = await post(env, channels.ranks, panels.ranks, ranksPanel(open));
+  await env.KV.put('panels', JSON.stringify(panels));
+  await env.KV.put('staff-open', open ? 'yes' : 'no');
+  return say(open ? `Staff applications are open. <#${channels.ranks}> has the button now.` : 'Staff applications are closed. The ones already sent stay where they are.');
 }
 
 // one standing message per panel: changed in place, or posted again if someone deleted it. Also returns its reactions

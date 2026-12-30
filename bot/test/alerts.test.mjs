@@ -1,7 +1,7 @@
 // The scheduled job against the saved world state, with the clock moved forward by hand.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CH, ID, KV, NOW, ROLE, click, env, member, send, setTime, world } from './helpers.mjs';
+import { CH, ID, KV, NOW, ROLE, click, command, env, member, send, setTime, world } from './helpers.mjs';
 import worker from '../src/index.js';
 import { COMMANDS } from '../src/commands.js';
 import { arbitrations } from '../src/framedex.js';
@@ -364,8 +364,8 @@ test('members are told once when their time comes, apply, and hear back', async 
   assert.match(await mine('911'), /^You’re \*\*Trailblazer\*\*\. Your application is in/);
   assert.match(await mine('921'), /^You’re \*\*Aeon\*\*/);
   w.members.push(joined('922', ago(13), ['Member', 'Ranger']), joined('923', ago(40), ['Member', 'Pathstrider']), joined('924', ago(0), []));
-  assert.equal(await mine('922'), 'You’re **Ranger**. You can apply for **Memokeeper** now, a new title and name colour.');
-  assert.match(await mine('923'), /^You’re \*\*Pathstrider\*\*\. The ranks above are staff\. We’re not looking/);
+  assert.match(await mine('922'), /^You’re \*\*Ranger\*\*\. You can apply for \*\*Memokeeper\*\* now, a new title and name colour\.\nDays in the server: \*\*39\d\*\*, since <t:\d+:D>$/);
+  assert.match(await mine('923'), /^You’re \*\*Pathstrider\*\*\. The ranks above are staff\.\nDays in the server: \*\*12\d\d\*\*/);
   assert.match(await mine('924'), /^You’re \*\*Guest\*\*/, 'before the role is there too');
   assert.equal(apps().length, 2);
   w.members.splice(-3);
@@ -402,6 +402,75 @@ test('members are told once when their time comes, apply, and hear back', async 
   assert.deepEqual((await run(e)).problems, []);
   assert.equal(chats(w, '913').length, 1);
   assert.equal(apps().length, 3);
+});
+
+test('staff applications: opened and closed by an admin, decided by the Aeon', async () => {
+  const { w, kv, e } = start();
+  w.members = [
+    joined('931', ago(13), ['Member', 'Memokeeper']), joined('932', ago(30), ['Member', 'Arbiter']), joined('933', ago(3), ['Member', 'Trailblazer']), joined('934', ago(30), ['Guest']),
+    joined('935', ago(30), ['Member', 'Navigator']), joined('936', ago(30), ['Emanator', 'Member']), joined('937', ago(30), ['Aeon']),
+  ];
+  await run(e, NOW);
+  const as = (id, payload, more) => send(worker, w, e, { ...payload, member: { ...w.members.find(m => m.user.id === id), permissions: '0', ...more } });
+  const turn = (to, permissions = '8') => as('937', command('staff', [{ name: 'applications', type: 3, value: to }]), { permissions });
+  const sent = (rank, ...answers) => ({ ...click('x'), type: 5, data: { custom_id: 'staff:form', components: [{ type: 18, component: { type: 3, custom_id: 'rank', values: [rank] } }, ...answers.map((value, n) => ({ type: 18, component: { type: 4, custom_id: `q${n}`, value } }))] } });
+  const all = x => JSON.stringify(x), apps = () => w.posts('applications'), good = ['Help out', 'No', 'Evenings, UTC+8'];
+
+  // closed: no button, and an old one or an old form doesn't get in
+  assert.match((await as('931', click('staff:apply'))).content, /not looking for new staff/);
+  assert.match((await as('931', sent('Arbiter', ...good))).content, /not looking for new staff/);
+  assert.match((await turn('open', '0')).content, /Only server admins/);
+  assert.match((await as('931', click('staff:apply'))).content, /not looking for new staff/);
+
+  // open: #ranks changes in place, and changes back
+  assert.match((await turn('open')).content, /are open\. <#\d+> has the button/);
+  assert.equal(w.posts('ranks').length, 1);
+  assert.match(all(w.posts('ranks')), /looking for new staff\. Apply below.*Apply for staff/);
+  const board = w.posts('ranks')[0].id;
+
+  // who can choose what
+  const options = async id => { const r = await as(id, click('staff:apply')); return r.type === 9 ? r.components[0].component.options.map(o => o.label) : r.content; };
+  assert.deepEqual(await options('931'), ['Arbiter']);
+  assert.deepEqual(await options('932'), ['Emanator'], 'an Arbiter can only go up');
+  assert.deepEqual(await options('935'), ['Arbiter', 'Emanator']);
+  assert.match(await options('933'), /^You can apply for \*\*Arbiter\*\* <t:\d+:R>/);
+  assert.match(await options('934'), /Only members/);
+  assert.match(await options('936'), /nothing to apply for/);
+  const modal = await as('931', click('staff:apply'));
+  assert.ok(modal.components.length <= 5 && modal.components.every(c => c.type === 18 && c.label.length <= 45 && (c.description || '').length <= 100));
+
+  // sending it
+  assert.match((await as('931', sent('Emanator', ...good))).content, /Choose a role/, 'not a role they’re too early for');
+  assert.match((await as('931', sent('Arbiter', 'Help out', ' ', 'x'))).content, /answer every question/);
+  assert.equal(apps().length, 0);
+  assert.match((await as('931', sent('Arbiter', '*'.repeat(500), 'No', 'Evenings'))).content, /^Applied for \*\*Arbiter\*\*/);
+  assert.match((await as('931', sent('Arbiter', ...good))).content, /still has to look/);
+  assert.match((await as('935', sent('Emanator', ...good))).content, /^Applied/);
+  assert.equal(apps().length, 2);
+  assert.equal(apps()[0].content, '<@937>');
+  assert.match(apps()[0].embeds[0].description, /^<@931> \(Memokeeper\)\nDays in the server/);
+  assert.equal(apps()[0].embeds[0].fields.length, 3);
+
+  // only the Aeon decides, and no role is given
+  const press = (m, label, by) => as(by, click(m.components[0].components.find(b => b.label === label).custom_id, undefined, m));
+  assert.match((await press(apps()[0], 'Accept', '936')).content, /Only the Aeon/);
+  const before = w.calls.filter(c => c.path.includes('/members/')).length, yes = await press(apps()[0], 'Accept', '937');
+  assert.match(yes.embeds[0].title, /Accepted: Arbiter/);
+  assert.match(yes.embeds[0].description, /Give them the Arbiter role/);
+  assert.equal(yes.embeds[0].fields.length, 3, 'the answers stay');
+  assert.equal(w.calls.filter(c => c.path.includes('/members/')).length, before, 'the bot doesn’t touch their roles');
+  assert.match(chats(w, '931').at(-1).content, /accepted as \*\*Arbiter\*\*/);
+  w.fail = noChats;
+  const no = await press(apps()[1], 'Decline', '937');
+  w.fail = null;
+  assert.match(no.embeds[0].description, /apply again <t:\d+:R>\nTheir DMs are closed/);
+  assert.match(await options('935'), /^You can apply again <t:\d+:R>/);
+  assert.match((await press({ ...apps()[1], ...no }, 'Accept after all', '937')).embeds[0].title, /Accepted: Emanator/);
+
+  assert.match((await turn('closed')).content, /are closed/);
+  assert.deepEqual(w.posts('ranks').map(m => m.id), [board]);
+  assert.doesNotMatch(all(w.posts('ranks')), /Apply for staff/);
+  assert.match(await options('932'), /not looking for new staff/);
 });
 
 test('officers are asked directly about someone with closed messages', async () => {

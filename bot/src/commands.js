@@ -9,7 +9,8 @@ import { EPHEMERAL, channelRef, escMd, fit, getSetup, rest, ts } from './discord
 import { VIOLET, YELLOW, baroNextEmbed, extraEmbed, findExtra, nowEmbed, searchExtras } from './game.js';
 import { applyClick, decide, formSent } from './members.js';
 import { myRank, rankApply, rankClick } from './ranks.js';
-import { buildServer } from './setup.js';
+import { buildServer, staffSwitch } from './setup.js';
+import { staffApply, staffClick, staffSent } from './staff.js';
 
 const IMG = 'https://cdn.warframestat.us/img/';
 const COLOR = { warframe: 0xff3d8b, primary: 0xffd23f, secondary: 0xff9f43, melee: 0x2de2e6, archwing: 0xb78cff, companion: 0x8be04e, mod: 0x2de2e6, arcane: 0xb78cff, relic: 0xffd23f, resource: 0xc9c0ea };
@@ -40,6 +41,9 @@ export const COMMANDS = [
     { type: SUB, name: 'list', description: 'Show your list' },
   ] },
   { name: 'setup', description: 'Admins: create the bot’s channels and roles, and post its messages', default_member_permissions: '8' },
+  { name: 'staff', description: 'Admins: open or close staff applications', default_member_permissions: '8', options: [
+    text('applications', 'Whether people can apply for staff in #ranks', { choices: [{ name: 'Open', value: 'open' }, { name: 'Closed', value: 'closed' }] }),
+  ] },
 ].map(c => ({ type: 1, ...c }));
 
 // a private text reply; <> around its links stops Discord adding previews
@@ -282,12 +286,13 @@ const farmFirst = () => rankedRelics().slice(0, 25).map(x => x.r);
 // ---------- dispatch ----------
 // `later` answers "thinking…" at once and fills in the reply, for anything that waits on another server (Discord allows 3 seconds)
 export async function route(i, env) {
-  if (i.type === 5) return { later: () => formSent(i, env), ephemeral: true }; // the only form is the application to join
+  if (i.type === 5) return { later: () => (i.data.custom_id === 'staff:form' ? staffSent : formSent)(i, env), ephemeral: true };
   if (i.type === 3) {
     const [kind, a, b, c] = i.data.custom_id.split(':');
     if (kind === 'lfg') return { now: lfgClick(a, b, Number(c), i.member.user.id, i.message) };
     if (kind === 'join' && a === 'apply') return { now: applyClick(i, env) };
     if (kind === 'join' && (a === 'yes' || a === 'no')) return decide(a === 'yes', b, i, env);
+    if (kind === 'staff') return a === 'apply' ? { now: staffApply(i, env) } : staffClick(a === 'yes', b, c, i, env);
     if (kind === 'rank' && a === 'apply') return { later: () => rankApply(i, env), ephemeral: true };
     if (kind === 'rank' && a === 'me') return { now: myRank(i, env) };
     if (kind === 'rank') return rankClick(a === 'yes', b, c, i, env);
@@ -308,6 +313,7 @@ export async function route(i, env) {
     case 'lfg': return { later: () => lfg(args, user, env), ephemeral: true };
     case 'wish': return { later: () => wish(options[0].name, options[0].options?.[0]?.value, user, env), ephemeral: true };
     case 'setup': return { later: () => buildServer(i, env), ephemeral: true };
+    case 'staff': return { later: () => staffSwitch(args.applications === 'open', i, env), ephemeral: true };
     default: return { now: { type: 4, data: whisper('I don’t know that command. Try again in a few minutes.') } };
   }
 }
