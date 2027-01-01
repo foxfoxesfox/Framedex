@@ -45,7 +45,7 @@ The Trackers page has two tabs. **Mastery** saves on each visitor's device and n
 
 The tables create themselves on first use. Until the binding exists, the Decorations tab says shared lists aren't switched on yet. Locally, `npm run dev` keeps lists in `.wrangler/dev-lists.sqlite`.
 
-The mastery tracker can import a player's public Warframe profile (the game's View Profile data). Warframe's server refuses requests from Cloudflare (403) and sends no CORS headers, so the page opens `content.warframe.com/dynamic/getProfileViewingData.php?n=<name>` in a new tab and the player pastes it back. It's read in the browser; nothing goes through the site's server.
+The mastery tracker imports from a pasted spreadsheet or CSV. It has no import from a player's Warframe profile. Since update 38.0.8, Warframe only looks profiles up by account ID (`api.warframe.com/cdn/getProfileViewingData.php?playerId=`), and players can't easily find that ID: warframe.com/api/user-data is gone and the game log no longer prints it. Warframe's server also refuses Cloudflare (403) and sends no CORS headers.
 
 ### Prices: refreshed daily by a GitHub Action
 
