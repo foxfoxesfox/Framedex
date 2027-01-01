@@ -1295,7 +1295,7 @@ function route() {
     $('#detail').hidden = true;
     $('#live').hidden = false;
     $('#side').scrollTop = 0;
-    document.title = live ? 'Live now · Framedex' : 'Framedex by Planarcadia · Warframe item and relic lookup';
+    document.title = live ? 'Live now · Framedex' : 'Framedex by Planarcadia · Warframe fan wiki and trackers';
     // the search and category live in the link (#/?q=…&c=…), so back, reload and shared links keep them
     if (h.startsWith('#/?')) {
       const q = decodeURIComponent((h.match(/[?&]q=([^&]*)/) || [])[1] || '').replace(/\+/g, ' ');

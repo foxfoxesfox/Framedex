@@ -1,5 +1,5 @@
-// Trackers: your mastery progress (saved on this device) and shared Dojo decoration lists (saved online, shared
-// by link like a Google Sheet: a view link for everyone, an edit link for whoever records donations).
+// Trackers: your mastery progress (saved on this device) and decoration checklists (saved online, shared by link
+// like a Google Sheet: a view link for everyone, an edit link for whoever keeps it up to date).
 // Loaded only when the Trackers page opens. app.js passes in its helpers as `h`.
 
 const MASTERY_KEY = 'framedex.mastery';

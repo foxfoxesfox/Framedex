@@ -37,13 +37,13 @@ Item data refreshes every time the site deploys. If WFCD can't be reached during
 
 ### Trackers: one setup step for shared lists
 
-The Trackers page has two tabs. **Mastery** saves on each visitor's device and needs nothing on Cloudflare. **Dojo decorations** keeps shared lists (a view link for everyone, an edit link for whoever records donations) in a Cloudflare D1 database, which you attach once:
+The Trackers page has two tabs. **Mastery** saves on each visitor's device and needs nothing on Cloudflare. **Decorations** keeps checklists of every decoration with how many you have, shared by link (a view link for everyone, an edit link for whoever keeps it up to date), in a Cloudflare D1 database, which you attach once:
 
 1. Cloudflare dashboard → Storage & Databases → D1 → Create database. Name it `framedex`.
 2. Workers & Pages → the Pages project → Settings → Bindings → Add → D1 database. Variable name `DB`, database `framedex`. Save.
 3. Redeploy (Deployments → the latest → Retry deployment), or push any change.
 
-The tables create themselves on first use. Until the binding exists, the Dojo tab says shared lists aren't switched on yet. Locally, `npm run dev` keeps lists in `.wrangler/dev-lists.sqlite`.
+The tables create themselves on first use. Until the binding exists, the Decorations tab says shared lists aren't switched on yet. Locally, `npm run dev` keeps lists in `.wrangler/dev-lists.sqlite`.
 
 The mastery tracker can import a player's public Warframe profile (the game's View Profile data). Warframe's server refuses requests from Cloudflare (403) and sends no CORS headers, so the page opens `content.warframe.com/dynamic/getProfileViewingData.php?n=<name>` in a new tab and the player pastes it back. It's read in the browser; nothing goes through the site's server.
 
