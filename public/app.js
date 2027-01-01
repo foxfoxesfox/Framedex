@@ -4,7 +4,7 @@ const IMG = 'https://cdn.warframestat.us/img/';
 const HUE = {
   warframe: 'var(--magenta)', primary: 'var(--yellow)', secondary: 'var(--orange)', melee: 'var(--cyan)',
   archwing: 'var(--violet)', companion: 'var(--lime)', mod: 'var(--cyan)', arcane: 'var(--violet)',
-  relic: 'var(--yellow)', resource: '#c9c0ea', all: 'var(--magenta)',
+  relic: 'var(--yellow)', resource: 'var(--resource)', all: 'var(--magenta)',
 };
 const TIER_HUE = { Lith: 'var(--lith)', Meso: 'var(--meso)', Neo: 'var(--neo)', Axi: 'var(--axi)', Requiem: 'var(--requiem)', Omnia: 'var(--omnia)' };
 const hueOf = it => (it.cat === 'relic' && TIER_HUE[it.tier]) || HUE[it.cat] || 'var(--magenta)';
@@ -847,8 +847,8 @@ function dmgHTML(dmg) {
   const total = Object.values(dmg).reduce((a, b) => a + b, 0) || 1;
   const e = Object.entries(dmg).sort((a, b) => b[1] - a[1]);
   const name = k => k[0].toUpperCase() + k.slice(1);
-  return `<div class="label">Damage</div><div class="dmgbar" role="img" aria-label="${esc(e.map(([k, v]) => `${name(k)} ${v}`).join(', '))}">${e.map(([k, v]) => `<span style="flex:${v / total};background:${DMG_COLORS[k] || '#8d83b4'}"></span>`).join('')}</div>
-    <div class="dmglegend">${e.map(([k, v]) => `<span><i style="background:${DMG_COLORS[k] || '#8d83b4'}"></i>${esc(name(k))}<b>${fmt(v)}</b></span>`).join('')}</div>`;
+  return `<div class="label">Damage</div><div class="dmgbar" role="img" aria-label="${esc(e.map(([k, v]) => `${name(k)} ${v}`).join(', '))}">${e.map(([k, v]) => `<span style="flex:${v / total};background:${DMG_COLORS[k] || 'var(--faint)'}"></span>`).join('')}</div>
+    <div class="dmglegend">${e.map(([k, v]) => `<span><i style="background:${DMG_COLORS[k] || 'var(--faint)'}"></i>${esc(name(k))}<b>${fmt(v)}</b></span>`).join('')}</div>`;
 }
 
 // phones: once the item header scrolls away, a slim bar under the search keeps the item name in view
