@@ -347,7 +347,8 @@ async function renderDojo(h, head) {
   try { list = await api(`/${encodeURIComponent(id)}`); }
   catch (err) {
     if (!h.isCurrent()) return;
-    h.showDetail(`${head}<div class="card"><p style="margin:0">${esc(err.status === 404 ? 'No checklist with that link. Check you copied all of it.' : err.status === 503 ? notOn : `Couldn’t load the checklist: ${err.message}`)}</p></div>`, 'Decorations · Framedex');
+    if (err.status === 404) save(LISTS_KEY, mine.filter(l => l.id !== id)); // deleted, or never existed
+    h.showDetail(`${head}<div class="card"><p style="margin:0">${esc(err.status === 404 ? 'No checklist with that link. It may have been deleted, or the link is incomplete.' : err.status === 503 ? notOn : `Couldn’t load the checklist: ${err.message}`)}</p></div>`, 'Decorations · Framedex');
     return;
   }
   if (!h.isCurrent()) return;
@@ -415,7 +416,10 @@ async function renderDojo(h, head) {
         <p class="note" style="margin-top:8px">Copy rows from Google Sheets or Excel, or open a .csv. A column of decoration names is enough; a Quantity column is picked up too. Names already on the checklist get the new count.</p>
         <textarea id="d-sheet" class="sheet-in" rows="4" spellcheck="false" placeholder="Decoration	Quantity&#10;Noggle Statue - Alad V	2" aria-label="Pasted spreadsheet"></textarea>
         <div class="actions"><button class="btn" type="button" id="d-sheet-go">Read it</button><label class="btn file-btn">Open a .csv file<input type="file" id="d-file" accept=".csv,.tsv,.txt,text/csv" hidden></label></div>
-        <div id="d-sheet-out" role="status"></div></details>` : ''}
+        <div id="d-sheet-out" role="status"></div></details>
+      <details class="more-list" id="d-del"><summary>Delete this checklist</summary>
+        <p class="note" style="margin-top:8px">This deletes the checklist, every count on it and its recent changes, for everyone who has the link. It can’t be undone.</p>
+        <div class="actions"><button class="btn btn-danger" type="button" id="d-del-go">Delete for everyone</button></div></details>` : ''}
     </div>
     <div class="card">
       <div class="track-tools">
@@ -449,6 +453,16 @@ async function renderDojo(h, head) {
   root.querySelector('#d-table').addEventListener('click', e => { if (e.target.closest('#c-more')) { ui.shown += PAGE; redraw(); } });
   if (!canEdit) return;
 
+  root.querySelector('#d-del-go').addEventListener('click', async e => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    try {
+      await api(`/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-edit-key': key }, body: JSON.stringify({ op: 'destroy' }) });
+      save(LISTS_KEY, load(LISTS_KEY, []).filter(l => l.id !== id));
+      h.toast(`Deleted ${list.title}.`);
+      location.hash = '#/track/dojo';
+    } catch (err) { b.disabled = false; h.toast(`Couldn’t delete: ${err.message}`); }
+  });
   root.querySelector('#d-rename').addEventListener('change', async e => {
     const t = e.target.value.trim();
     if (t && t !== list.title) try { await send({ op: 'rename', title: t }); h.announce('Checklist renamed'); } catch (err) { h.toast(`Couldn’t save: ${err.message}`); }

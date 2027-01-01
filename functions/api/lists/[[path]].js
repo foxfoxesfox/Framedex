@@ -76,6 +76,16 @@ export async function onRequest({ request, env, params }) {
   const touch = DB.prepare('UPDATE lists SET updated = ? WHERE id = ?').bind(now, id);
   const qty = v => Math.min(LIMITS.qty, Math.max(1, parseInt(v, 10) || 1));
 
+  // deleting the whole list: its rows, its history and the list itself, for good
+  if (b.op === 'destroy') {
+    await DB.batch([
+      DB.prepare('DELETE FROM list_rows WHERE list_id = ?').bind(id),
+      DB.prepare('DELETE FROM list_history WHERE list_id = ?').bind(id),
+      DB.prepare('DELETE FROM lists WHERE id = ?').bind(id),
+    ]);
+    return json({ deleted: id });
+  }
+
   if (b.op === 'add') {
     const item = text(b.item, LIMITS.item);
     if (!item) return fail(400, 'Name the item.');
