@@ -41,6 +41,35 @@ function sheetColumns(rows, norm) {
 }
 const truthy = v => /^(true|yes|y|x|✓|✔|☑|1|done|mastered|owned|have)$/i.test(String(v || '').trim());
 
+// ---------- writing a spreadsheet: a .csv download, or tab-separated text that pastes into Google Sheets as columns ----------
+const csvCell = v => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const toCSV = rows => rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+const toTSV = rows => rows.map(r => r.map(v => String(v ?? '').replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n');
+const fileName = title => `${String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'framedex'}-${new Date().toISOString().slice(0, 10)}.csv`;
+function downloadCSV(name, rows) {
+  // the byte-order mark makes Excel read accents and symbols correctly
+  const url = URL.createObjectURL(new Blob(['\ufeff' + toCSV(rows)], { type: 'text/csv;charset=utf-8' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+const SHEETS_HOW = 'In Google Sheets, click cell A1 and paste, or open the .csv with File → Import. For tick boxes, select the TRUE/FALSE columns and choose Insert → Checkbox. For search and filters, choose Data → Create a filter.';
+// the export controls for both trackers; `rows(onlyShown)` returns the header row and then one row per item
+function exportBox(id, what) {
+  return `<div class="export-box" id="${id}">
+    <label class="toggle"><input type="checkbox" data-x="shown"> Only the ${what} shown below</label>
+    <div class="actions"><button class="btn" type="button" data-x="copy">Copy for Google Sheets</button><button class="btn" type="button" data-x="csv">Download .csv</button></div>
+    <p class="note">${SHEETS_HOW}</p></div>`;
+}
+function wireExport(box, h, name, rows) {
+  const only = () => box.querySelector('[data-x="shown"]').checked;
+  box.querySelector('[data-x="csv"]').addEventListener('click', () => { const r = rows(only()); downloadCSV(name(), r); h.announce(`Downloaded ${r.length - 1} rows`); });
+  box.querySelector('[data-x="copy"]').addEventListener('click', () => {
+    const r = rows(only());
+    navigator.clipboard?.writeText(toTSV(r)).then(() => h.toast(`Copied ${h.fmt(r.length - 1)} rows. Paste them into cell A1 of a Google Sheet.`), () => h.toast('Couldn’t copy. Your browser blocked the clipboard; use Download .csv instead.'));
+  });
+}
+
 const load = (k, fallback) => { try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ } };
 
@@ -143,7 +172,11 @@ function renderMastery(h, head) {
         <div class="actions"><button class="btn primary" type="button" id="m-import-go">Replace my progress with it</button></div>
       </div>
     </div>
-    <div class="card"><h2>Fill it in for me</h2>
+    <div class="card"><h2>Spreadsheets</h2>
+      <div class="label" style="margin-top:0">Export</div>
+      <p style="margin-top:0">Every item with its Owned and Mastered ticks, points and note, for Google Sheets or Excel.</p>
+      ${exportBox('m-exp', 'items')}
+      <div class="label">Import</div>
       <p style="margin-top:0">Already keep track in a spreadsheet? Tick everything in one go. It only adds ticks, never removes them, and you can undo.</p>
       <p class="note" style="margin-top:0">Copy the cells from Google Sheets or Excel and paste them here, or open a .csv file. A column of item names is enough; columns called Mastered, Owned, Rank or Notes are picked up too.</p>
       <textarea id="m-sheet" class="sheet-in" rows="4" spellcheck="false" placeholder="Item	Mastered&#10;Rhino	TRUE&#10;Braton Prime	TRUE" aria-label="Pasted spreadsheet"></textarea>
@@ -181,6 +214,11 @@ function renderMastery(h, head) {
     if (g) { const grp = items.find(it => it[0] === k)?.[2]; const inGroup = items.filter(it => it[2] === grp); g.querySelector('h3 small').textContent = `${inGroup.filter(it => get(it[0])[1]).length} of ${inGroup.length} mastered`; }
     refreshSum();
   });
+  // export: the same columns the import reads back (Item, Owned, Mastered, Notes)
+  wireExport(root.querySelector('#m-exp'), h, () => fileName('framedex mastery'), onlyShown => [
+    ['Item', 'Group', 'Owned', 'Mastered', 'Mastery points', 'Notes'],
+    ...(onlyShown ? items.filter(matches) : items).map(it => { const s = get(it[0]); return [it[1], gLabel[it[2]] || it[2], s[0] ? 'TRUE' : 'FALSE', s[1] ? 'TRUE' : 'FALSE', it[3], s[2] || '']; }),
+  ]);
   // a backup code: the saved progress, base64 so it pastes cleanly into chat or a note
   root.querySelector('#m-export').addEventListener('click', e => {
     const code = 'FDX1:' + btoa(unescape(encodeURIComponent(JSON.stringify(store))));
@@ -201,10 +239,13 @@ function renderMastery(h, head) {
     if (n) h.rerender();
   };
   const preview = (out, changes, lines, label) => {
-    const mas = changes.filter(c => c[2]).length, own = changes.filter(c => c[1] && !c[2]).length;
+    // count only what isn't ticked yet, so re-importing an export shows just the new ticks
+    const mas = changes.filter(c => c[2] && !get(c[0])[1]).length, own = changes.filter(c => c[1] && !c[2] && !get(c[0])[0]).length;
+    const notes = changes.filter(c => c[3] && !get(c[0])[2]).length;
+    const any = mas || own || notes;
     out.innerHTML = `<div class="import-preview"><p style="margin:0">${lines.map(esc).join(' ')}</p>
-      <p style="margin:8px 0 0"><b>${fmt(mas)}</b> mastered and <b>${fmt(own)}</b> owned to tick.</p>
-      ${changes.length ? `<div class="actions"><button class="btn primary" type="button" data-apply>Tick these</button></div>` : ''}</div>`;
+      <p style="margin:8px 0 0">${any ? `<b>${fmt(mas)}</b> mastered and <b>${fmt(own)}</b> owned to tick${notes ? `, and <b>${fmt(notes)}</b> ${notes === 1 ? 'note' : 'notes'} to add` : ''}.` : 'Everything in it is already ticked here.'}</p>
+      ${any ? `<div class="actions"><button class="btn primary" type="button" data-apply>Tick these</button></div>` : ''}</div>`;
     out.querySelector('[data-apply]')?.addEventListener('click', () => apply(changes, label));
   };
 
@@ -362,8 +403,11 @@ async function renderDojo(h, head) {
       </div>
       ${canEdit ? '<p class="note">Anyone with the edit link can change this checklist, so share it only with people who keep it up to date. Recent changes lists every edit.</p>' : ''}
       ${params.get('new') ? '<p class="note"><b>Save the edit link somewhere safe.</b> It’s the only way to edit this checklist from another device.</p>' : ''}
-      ${canEdit ? `<details class="more-list" id="d-bulk"><summary>Fill it in from a spreadsheet</summary>
-        <p class="note" style="margin-top:8px">Copy rows from Google Sheets or Excel, or open a .csv. A column of decoration names is enough; a Quantity column is picked up too. Names already on the checklist get the new count.</p>
+      <details class="more-list" id="d-exp-wrap"><summary>Export to Google Sheets or a .csv</summary>
+        <p class="note" style="margin-top:8px">Every decoration with its category, where it goes and how many this checklist has.</p>
+        ${exportBox('d-exp', 'decorations')}</details>
+      ${canEdit ? `<details class="more-list" id="d-bulk"><summary>Import from a spreadsheet</summary>
+        <p class="note" style="margin-top:8px">Copy rows from Google Sheets or Excel, or open a .csv, including one exported from here. A column of decoration names is enough; a Quantity column sets the counts, and 0 takes an item off.</p>
         <textarea id="d-sheet" class="sheet-in" rows="4" spellcheck="false" placeholder="Decoration	Quantity&#10;Noggle Statue - Alad V	2" aria-label="Pasted spreadsheet"></textarea>
         <div class="actions"><button class="btn" type="button" id="d-sheet-go">Read it</button><label class="btn file-btn">Open a .csv file<input type="file" id="d-file" accept=".csv,.tsv,.txt,text/csv" hidden></label></div>
         <div id="d-sheet-out" role="status"></div></details>
@@ -401,6 +445,14 @@ async function renderDojo(h, head) {
     redraw();
   }));
   root.querySelector('#d-table').addEventListener('click', e => { if (e.target.closest('#c-more')) { ui.shown += PAGE; redraw(); } });
+  // export: everyone can, view link or edit link; the columns read straight back into the import
+  wireExport(root.querySelector('#d-exp'), h, () => fileName(list.title), onlyShown => {
+    const pool = onlyShown ? decos.filter(matches) : decos;
+    const rows = pool.map(d => { const q = qtyOf(d[0]); return [d[0], d[1], d[3] === 'd' ? 'Dojo' : 'Orbiter', q, q ? 'TRUE' : 'FALSE']; });
+    const extraShown = !onlyShown || (ui.f !== 'missing' && ui.cat === 'all' && !words().length);
+    const extra = (extraShown ? extras() : []).map(r => [r.item, 'Added by hand', '', r.qty, 'TRUE']);
+    return [['Decoration', 'Category', 'Where', 'Quantity', 'Have'], ...rows, ...extra];
+  });
   if (!canEdit) return;
 
   root.querySelector('#d-del-go').addEventListener('click', async e => {
@@ -450,13 +502,25 @@ async function renderDojo(h, head) {
     const rows = parseSheet(text);
     if (!rows.length) { out.innerHTML = '<p class="note">Paste some cells first.</p>'; return; }
     const { cols, body } = sheetColumns(rows, h.norm);
-    const sets = body.filter(r => r[cols.name]).map(r => ({ item: catalog.get(r[cols.name].toLowerCase())?.[0] || r[cols.name], qty: cols.qty >= 0 ? Math.max(1, parseInt(r[cols.qty], 10) || 1) : 1 }));
-    const unknown = sets.filter(s => !catalog.has(s.item.toLowerCase()));
-    out.innerHTML = `<div class="import-preview"><p style="margin:0"><b>${fmt(sets.length - unknown.length)}</b> decorations matched${unknown.length ? `, ${fmt(unknown.length)} not in the item data (they’re added as typed): ${unknown.slice(0, 6).map(s => esc(s.item)).join(', ')}${unknown.length > 6 ? '…' : ''}` : ''}.${sets.length > 500 ? ' Only the first 500 are added at a time.' : ''}</p>
-      ${sets.length ? '<div class="actions"><button class="btn primary" type="button" data-bulk>Add them</button></div>' : ''}</div>`;
-    out.querySelector('[data-bulk]')?.addEventListener('click', async () => {
-      try { await send({ op: 'setmany', rows: sets.slice(0, 500) }); redraw(); out.innerHTML = '<p class="note">Done. Recent changes lists the import.</p>'; root.querySelector('#d-sheet').value = ''; }
-      catch (err) { h.toast(`Couldn’t save: ${err.message}`); }
+    // with a Quantity column the sheet sets exact counts (0 takes an item off); without one, each name counts as 1
+    const all = body.filter(r => r[cols.name]).map(r => {
+      const n = cols.qty >= 0 ? parseInt(r[cols.qty], 10) : 1;
+      return { item: catalog.get(r[cols.name].toLowerCase())?.[0] || r[cols.name], qty: Math.min(999, Math.max(0, isNaN(n) ? 1 : n)) };
+    });
+    // only what would change, so a whole exported sheet doesn't resend thousands of rows
+    const sets = all.filter(s => s.qty !== qtyOf(s.item));
+    const unknown = sets.filter(s => s.qty && !catalog.has(s.item.toLowerCase()));
+    const adds = sets.filter(s => s.qty && !qtyOf(s.item)).length, offs = sets.filter(s => !s.qty).length, edits = sets.length - adds - offs;
+    out.innerHTML = `<div class="import-preview"><p style="margin:0">${sets.length
+      ? `${[adds && `<b>${fmt(adds)}</b> to add`, edits && `<b>${fmt(edits)}</b> new ${edits === 1 ? 'count' : 'counts'}`, offs && `<b>${fmt(offs)}</b> to take off`].filter(Boolean).join(', ')}.`
+      : `Nothing to change: the ${fmt(all.length)} rows match this checklist.`}${unknown.length ? ` ${fmt(unknown.length)} aren’t in the item data and are added as typed: ${unknown.slice(0, 6).map(s => esc(s.item)).join(', ')}${unknown.length > 6 ? '…' : ''}.` : ''}</p>
+      ${sets.length ? '<div class="actions"><button class="btn primary" type="button" data-bulk>Apply</button></div>' : ''}</div>`;
+    out.querySelector('[data-bulk]')?.addEventListener('click', async e => {
+      e.currentTarget.disabled = true;
+      try {
+        for (let i = 0; i < sets.length; i += 500) await send({ op: 'setmany', rows: sets.slice(i, i + 500) });
+        redraw(); out.innerHTML = '<p class="note">Done. Recent changes lists the import.</p>'; root.querySelector('#d-sheet').value = '';
+      } catch (err) { e.currentTarget.disabled = false; h.toast(`Couldn’t save: ${err.message}`); }
     });
   };
   root.querySelector('#d-sheet-go').addEventListener('click', () => readSheet(root.querySelector('#d-sheet').value));

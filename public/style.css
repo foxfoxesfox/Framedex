@@ -810,6 +810,8 @@ p { text-wrap: pretty; }
 .sheet-in { width: 100%; padding: 8px 12px; border-radius: var(--r-ctl); border: 2px solid var(--line); background: var(--panel); color: var(--text); font-family: ui-monospace, monospace; font-size: var(--fs-micro); resize: vertical; }
 .sheet-in:focus { outline: none; border-color: var(--focus); }
 .file-btn { cursor: pointer; }
+.export-box { margin-top: 8px; }
+.export-box .toggle { font-size: var(--fs-meta); color: var(--text-2); }
 .btn-danger { border-color: var(--orange); color: var(--orange); }
 .btn-danger:hover { background: var(--orange); color: var(--on-color); }
 #d-del summary { color: var(--muted); }
